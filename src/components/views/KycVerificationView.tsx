@@ -7,7 +7,6 @@ import {
   Clock,
   XCircle,
   UploadCloud,
-  Scale,
   FileText,
   Fingerprint,
   CreditCard,
@@ -15,8 +14,8 @@ import {
   KeyRound,
   Activity,
 } from 'lucide-react';
-import { KycDocumentType, KycSubmission, MemberState, NavSectionId } from '../../types/dashboard';
-import { JURISDICTION_LAWS } from '../../data/jurisdictionLaws';
+import { KycDocumentType, KycSubmission, MemberState } from '../../types/dashboard';
+import { SUPPORTED_COUNTRIES } from '../../data/initialState';
 import {
   formatAadhaarInput,
   getPanHolderType,
@@ -35,7 +34,6 @@ import {
 export interface KycSubmitPayload {
   legalName: string;
   country: string;
-  jurisdictionStatus: 'Licensed / Regulated' | 'Permitted' | 'Restricted';
   dateOfBirth: string;
   documentType: KycDocumentType;
   documentLast4: string;
@@ -56,7 +54,6 @@ interface KycVerificationViewProps {
   state: MemberState;
   getAuthToken: () => Promise<string | null>;
   onSubmitKyc: (payload: KycSubmitPayload) => Promise<void>;
-  onNavigate: (section: NavSectionId) => void;
 }
 
 interface KycApiStatus {
@@ -86,7 +83,6 @@ export const KycVerificationView: React.FC<KycVerificationViewProps> = ({
   state,
   getAuthToken,
   onSubmitKyc,
-  onNavigate,
 }) => {
   const existing: KycSubmission | null = state.kycSubmission;
 
@@ -94,7 +90,7 @@ export const KycVerificationView: React.FC<KycVerificationViewProps> = ({
     existing?.legalName || state.profile.fullName || ''
   );
   const [country, setCountry] = useState(
-    existing?.country || state.profile.country || JURISDICTION_LAWS[0].country
+    existing?.country || state.profile.country || SUPPORTED_COUNTRIES[0].country
   );
   const [dateOfBirth, setDateOfBirth] = useState(existing?.dateOfBirth || '');
   const [documentType, setDocumentType] = useState<KycDocumentType>(
@@ -179,29 +175,22 @@ export const KycVerificationView: React.FC<KycVerificationViewProps> = ({
     };
   }, [previewUrl]);
 
-  const matchedLaw = useMemo(
+  const matchedCountry = useMemo(
     () =>
-      JURISDICTION_LAWS.find(
-        (j) => j.country.toLowerCase() === country.trim().toLowerCase()
-      ) || JURISDICTION_LAWS[0],
+      SUPPORTED_COUNTRIES.find(
+        (c) => c.country.toLowerCase() === country.trim().toLowerCase()
+      ) || SUPPORTED_COUNTRIES[0],
     [country]
   );
 
   const isIndiaFlow =
-    matchedLaw.isoCode === 'IN' ||
+    matchedCountry.isoCode === 'IN' ||
     documentType === 'Aadhaar Card' ||
     documentType === 'PAN Card' ||
     documentType === 'Aadhaar & PAN Combo';
 
-  const isRestrictedCountry = matchedLaw.status === 'Restricted';
   const requiresTaxId =
-    matchedLaw.kycRequired.toLowerCase().includes('tin') ||
-    matchedLaw.kycRequired.toLowerCase().includes('ssn') ||
-    matchedLaw.kycRequired.toLowerCase().includes('pan') ||
-    matchedLaw.isoCode === 'US' ||
-    matchedLaw.isoCode === 'GB' ||
-    matchedLaw.isoCode === 'DE' ||
-    matchedLaw.isoCode === 'IN';
+    matchedCountry.isoCode === 'IN' || documentType.includes('PAN');
 
   const aadhaarDigits = normalizeAadhaarDigits(aadhaarInput);
   const aadhaarChecksumOk =
@@ -503,8 +492,7 @@ export const KycVerificationView: React.FC<KycVerificationViewProps> = ({
     try {
       await onSubmitKyc({
         legalName: legalName.trim().toUpperCase(),
-        country: matchedLaw.country,
-        jurisdictionStatus: matchedLaw.status,
+        country: matchedCountry.country,
         dateOfBirth: dateOfBirth.trim(),
         documentType,
         documentLast4: documentLast4.trim().toUpperCase(),
@@ -530,7 +518,7 @@ export const KycVerificationView: React.FC<KycVerificationViewProps> = ({
       classes: 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30',
       icon: AlertTriangle,
       headline: 'KYC Verification Required',
-      sub: 'Staking and withdrawal operations are locked until your identity and jurisdiction compliance are approved.',
+      sub: 'Staking and withdrawal operations are locked until your identity verification is approved.',
     },
     Pending: {
       classes: 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30',
@@ -580,11 +568,11 @@ export const KycVerificationView: React.FC<KycVerificationViewProps> = ({
             <div className="flex items-center gap-2">
               <FileCheck2 className="w-4 h-4 text-[var(--sv-accent-text)]" />
               <h2 className="text-sm font-semibold text-[var(--sv-text-primary)]">
-                Identity &amp; Jurisdiction Document Submission
+                Identity Document Submission
               </h2>
             </div>
             <div className="flex items-center gap-2">
-              {matchedLaw.isoCode !== 'IN' && state.kycStatus !== 'Approved' && (
+              {matchedCountry.isoCode !== 'IN' && state.kycStatus !== 'Approved' && (
                 <button
                   type="button"
                   onClick={handleUseIndiaPreset}
@@ -631,28 +619,19 @@ export const KycVerificationView: React.FC<KycVerificationViewProps> = ({
             </div>
 
             <div className="sm:col-span-2">
-              <div className="flex items-center justify-between mb-1.5">
-                <label htmlFor="kyc-country" className="text-xs text-[var(--sv-text-muted)]">
-                  Tax Residence / Jurisdiction
-                </label>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('jurisdictions')}
-                  className="text-[11px] text-[var(--sv-accent-text)] hover:underline cursor-pointer"
-                >
-                  Inspect 20 Country Laws &rarr;
-                </button>
-              </div>
+              <label htmlFor="kyc-country" className="block text-xs text-[var(--sv-text-muted)] mb-1.5">
+                Country / Residence
+              </label>
               <select
                 id="kyc-country"
                 disabled={state.kycStatus === 'Approved'}
-                value={matchedLaw.country}
+                value={matchedCountry.country}
                 onChange={(e) => handleCountryChange(e.target.value)}
                 className="w-full bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] disabled:opacity-60 rounded-lg px-3.5 py-2.5 text-xs text-[var(--sv-text-primary)] outline-hidden"
               >
-                {JURISDICTION_LAWS.map((j) => (
-                  <option key={j.id} value={j.country}>
-                    {j.country} ({j.isoCode}) — {j.status}
+                {SUPPORTED_COUNTRIES.map((c) => (
+                  <option key={c.isoCode} value={c.country}>
+                    {c.country} ({c.isoCode})
                   </option>
                 ))}
               </select>
@@ -697,9 +676,9 @@ export const KycVerificationView: React.FC<KycVerificationViewProps> = ({
 
             <div className="sm:col-span-2">
               <label htmlFor="kyc-tax-id" className="block text-xs text-[var(--sv-text-muted)] mb-1.5">
-                {matchedLaw.isoCode === 'IN' || documentType.includes('PAN')
+                {matchedCountry.isoCode === 'IN' || documentType.includes('PAN')
                   ? 'PAN / Tax Identification Number (Required)'
-                  : `Tax Identification Number (TIN / SSN) ${requiresTaxId ? '(Required for jurisdiction)' : '(Optional)'}`}
+                  : 'Tax Identification Number (TIN / SSN) (Optional)'}
               </label>
               <input
                 id="kyc-tax-id"
@@ -708,10 +687,8 @@ export const KycVerificationView: React.FC<KycVerificationViewProps> = ({
                 required={requiresTaxId}
                 disabled={state.kycStatus === 'Approved'}
                 placeholder={
-                  matchedLaw.isoCode === 'IN' || documentType.includes('PAN')
+                  matchedCountry.isoCode === 'IN' || documentType.includes('PAN')
                     ? 'e.g. ABCDE1234F (Auto-filled via PAN API)'
-                    : requiresTaxId
-                    ? 'Required by local AML/Tax statute'
                     : 'Optional tax reference'
                 }
                 value={taxId}
@@ -1115,9 +1092,9 @@ export const KycVerificationView: React.FC<KycVerificationViewProps> = ({
               className="mt-0.5 accent-[var(--sv-accent)]"
             />
             <span>
-              I certify that the submitted document matches my legal identity and that I comply with
-              all digital asset &amp; tax rules in <strong>{matchedLaw.country}</strong> (only masked
-              Aadhaar digits &amp; verification references are stored).
+              I certify that the submitted document matches my legal identity in{' '}
+              <strong>{matchedCountry.country}</strong> (only masked Aadhaar digits &amp; verification
+              references are stored).
             </span>
           </label>
 
@@ -1146,83 +1123,69 @@ export const KycVerificationView: React.FC<KycVerificationViewProps> = ({
           )}
         </form>
 
-        {/* Live Linked Jurisdiction Rules Card (5 cols) */}
+        {/* Identity Verification Checklist Card (5 cols) */}
         <div className="xl:col-span-5 bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-[var(--sv-border-subtle)] pb-3">
             <div className="flex items-center gap-2">
-              <Scale className="w-4 h-4 text-[var(--sv-accent-text)]" />
+              <ShieldCheck className="w-4 h-4 text-[var(--sv-accent-text)]" />
               <h3 className="text-sm font-semibold text-[var(--sv-text-primary)]">
-                Jurisdiction Law Check: {matchedLaw.country}
+                Verification Checklist: {matchedCountry.country}
               </h3>
             </div>
             <span className="px-2 py-0.5 rounded-md bg-[var(--sv-input)] border border-[var(--sv-border)] text-[11px] font-mono-tabular font-bold text-[var(--sv-accent-text)]">
-              {matchedLaw.isoCode}
+              {matchedCountry.isoCode}
             </span>
           </div>
 
-          {isRestrictedCountry && (
-            <div className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 space-y-1">
-              <div className="font-bold flex items-center gap-1.5">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>Restricted Regulatory Regime</span>
-              </div>
-              <p className="leading-relaxed">
-                {matchedLaw.country} is classified as <strong>Restricted</strong>. Admin review
-                and additional statutory documentation apply before staking or withdrawals may be authorized.
-              </p>
-            </div>
-          )}
-
           <div className="bg-[var(--sv-input)] border border-[var(--sv-border)] rounded-lg p-3.5 space-y-1">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--sv-text-subtle)]">
-              Required AML / KYC Standard
+              Verification Standard
             </div>
             <div className="text-xs font-semibold text-sky-700 dark:text-sky-300">
-              {matchedLaw.kycRequired}
+              {matchedCountry.isoCode === 'IN'
+                ? 'Aadhaar OTP + PAN Verification & Photo ID'
+                : 'Government-Issued Photo ID & Selfie Attestation'}
             </div>
             <div className="text-[11px] text-[var(--sv-text-muted)]">
-              Regulator: {matchedLaw.regulator}
+              Selected Country: {matchedCountry.country}
             </div>
           </div>
 
           <div className="space-y-2.5 text-xs">
             <div>
               <div className="font-semibold text-[var(--sv-table-col)] uppercase text-[11px]">
-                Staking Rule
+                Accepted Documents
               </div>
-              <p className="text-[var(--sv-text-secondary)] mt-1 leading-relaxed">
-                {matchedLaw.stakingRule}
-              </p>
-            </div>
-
-            <div>
-              <div className="font-semibold text-[var(--sv-table-col)] uppercase text-[11px]">
-                Tax &amp; Reporting
-              </div>
-              <p className="text-[var(--sv-text-secondary)] mt-1 leading-relaxed">
-                {matchedLaw.taxSummary}
-              </p>
-            </div>
-
-            <div>
-              <div className="font-semibold text-[var(--sv-table-col)] uppercase text-[11px]">
-                Statutes Referenced
-              </div>
-              <ul className="mt-1.5 space-y-1">
-                {matchedLaw.keyStatutes.map((s) => (
-                  <li key={s} className="flex items-center gap-2 text-[var(--sv-text-primary)]">
+              <ul className="mt-1.5 space-y-1.5">
+                {[
+                  'Aadhaar & PAN Combo (India eKYC)',
+                  'Valid International Passport',
+                  'National Identity Card',
+                  'Government Driver License',
+                ].map((docLabel) => (
+                  <li key={docLabel} className="flex items-center gap-2 text-[var(--sv-text-primary)]">
                     <FileText className="w-3.5 h-3.5 text-[var(--sv-accent-text)] shrink-0" />
-                    <span>{s}</span>
+                    <span>{docLabel}</span>
                   </li>
                 ))}
               </ul>
+            </div>
+
+            <div>
+              <div className="font-semibold text-[var(--sv-table-col)] uppercase text-[11px]">
+                Vault Access Unlocked Upon Approval
+              </div>
+              <p className="text-[var(--sv-text-secondary)] mt-1 leading-relaxed">
+                Once Admin approves your identity packet, all staking plans, 0.02% SLV auto-credits,
+                and income wallet withdrawal requests are unlocked immediately.
+              </p>
             </div>
           </div>
 
           <div className="pt-3 border-t border-[var(--sv-border-subtle)] flex items-center gap-2 text-[11px] text-[var(--sv-text-muted)]">
             <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
             <span>
-              Submitting KYC updates your profile country to {matchedLaw.country} and notifies the Compliance Admin.
+              Submitting KYC updates your profile country to {matchedCountry.country} and notifies the Admin.
             </span>
           </div>
         </div>

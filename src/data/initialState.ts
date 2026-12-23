@@ -1,4 +1,4 @@
-import { MemberState, StakingPlan } from '../types/dashboard';
+import { MemberState, SlvStakingPlan, StakingPlan } from '../types/dashboard';
 
 export const ADMIN_OWNER_EMAIL = 'ahmedalam869@gmail.com';
 
@@ -24,6 +24,9 @@ export const INITIAL_MEMBER_STATE: MemberState = {
   kycStatus: 'Unverified',
   kycTier: 'Tier 0 — Unverified',
   kycNote: '',
+  referredBy: '',
+  isFrozen: false,
+  frozenReason: '',
   incomeWallet: 0,
   activationWallet: 0,
   totalEarning: 0,
@@ -74,6 +77,32 @@ export const STAKING_PLANS: StakingPlan[] = [
     slvAutoCreditPercent: 0.02,
   },
 ];
+
+export const SLV_STAKING_PLANS: SlvStakingPlan[] = [
+  {
+    id: 'slv-flex-vault',
+    name: 'SLV Token Vault — Flex 36% APY',
+    tier: 'SLV Vault I',
+    minSlv: 0.05,
+    maxSlv: 500,
+    dailyYieldPercent: 0.1,
+    apyPercent: 36.5,
+    durationDays: 30,
+  },
+  {
+    id: 'slv-reserve-vault',
+    name: 'SLV Token Vault — Reserve 54% APY',
+    tier: 'SLV Vault II',
+    minSlv: 0.25,
+    maxSlv: 2500,
+    dailyYieldPercent: 0.15,
+    apyPercent: 54.75,
+    durationDays: 90,
+  },
+];
+
+export const isSlvStakePlan = (planName: string): boolean =>
+  planName.startsWith('SLV Token Vault');
 
 export const LEVEL_COMMISSION_TIERS = [
   { level: 1, label: 'Level 1 (Direct)', commissionPercent: 8.0, requirement: 'Active Member ID' },
@@ -168,4 +197,27 @@ export const DEPOSIT_NETWORKS = [
     minDeposit: 100,
     confirmations: '12 confirmations (~3 min)',
   },
+];
+
+export const SUPPORTED_COUNTRIES: { country: string; isoCode: string }[] = [
+  { country: 'United Arab Emirates', isoCode: 'AE' },
+  { country: 'United States', isoCode: 'US' },
+  { country: 'United Kingdom', isoCode: 'GB' },
+  { country: 'Germany', isoCode: 'DE' },
+  { country: 'France', isoCode: 'FR' },
+  { country: 'Switzerland', isoCode: 'CH' },
+  { country: 'Singapore', isoCode: 'SG' },
+  { country: 'Japan', isoCode: 'JP' },
+  { country: 'Hong Kong', isoCode: 'HK' },
+  { country: 'Canada', isoCode: 'CA' },
+  { country: 'Australia', isoCode: 'AU' },
+  { country: 'India', isoCode: 'IN' },
+  { country: 'Saudi Arabia', isoCode: 'SA' },
+  { country: 'Turkey', isoCode: 'TR' },
+  { country: 'Brazil', isoCode: 'BR' },
+  { country: 'South Africa', isoCode: 'ZA' },
+  { country: 'Nigeria', isoCode: 'NG' },
+  { country: 'South Korea', isoCode: 'KR' },
+  { country: 'Cayman Islands', isoCode: 'KY' },
+  { country: 'British Virgin Islands', isoCode: 'VG' },
 ];

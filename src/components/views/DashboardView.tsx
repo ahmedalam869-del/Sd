@@ -20,6 +20,8 @@ import {
 import { MemberState, NavSectionId } from '../../types/dashboard';
 import { PortfolioGrowthChart } from '../PortfolioGrowthChart';
 import { LiveStockStrip } from '../LiveStockMarketPanel';
+import { VipMilestoneBadge } from '../VipMilestoneBadge';
+import { getNextVipMilestone, getVipMilestone } from '../../utils/vipMilestones';
 
 interface DashboardViewProps {
   state: MemberState;
@@ -44,6 +46,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const referralUrl = `https://solisvault.site/register?ref=${state.profile.memberId}`;
   const isInactive = state.accountStatus === 'Inactive';
+  const currentVip = getVipMilestone(state.totalStaked);
+  const nextVip = getNextVipMilestone(state.totalStaked);
 
   const handleCopyUrl = () => {
     onCopyText(referralUrl, 'Referral link');
@@ -87,7 +91,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     {
       label: 'TOTAL STAKED',
       value: formatUsd(state.totalStaked),
-      subtitle: 'Active staked balance',
+      subtitle: currentVip
+        ? nextVip
+          ? `${currentVip.label} VIP · Next: ${nextVip.label} ($${nextVip.minVolume.toLocaleString()})`
+          : `${currentVip.label} VIP · Top Tier Unlocked`
+        : 'Bronze VIP unlocks at $500 staked',
       icon: Coins,
       iconClasses: 'bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/25',
       target: 'staking' as NavSectionId,
@@ -120,6 +128,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Member ID & Account Status Bar */}
       <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3 text-xs sm:text-[13px]">
+          <div className="flex items-center gap-2">
+            <span className="font-bold text-[var(--sv-text-primary)] tracking-tight">
+              {state.profile.fullName}
+            </span>
+            <VipMilestoneBadge totalStaked={state.totalStaked} size="xs" showNextHint />
+          </div>
+
+          <span className="text-[var(--sv-border-strong)] hidden sm:inline" aria-hidden="true">
+            |
+          </span>
+
           <div className="flex items-center gap-1.5">
             <span className="text-[var(--sv-text-muted)]">Member ID:</span>
             <span className="font-mono-tabular font-bold text-[var(--sv-accent-text)]">

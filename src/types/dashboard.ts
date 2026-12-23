@@ -2,6 +2,7 @@ export type NavSectionId =
   | 'dashboard'
   | 'staking'
   | 'live-markets'
+  | 'ai-advisor'
   | 'deposit'
   | 'withdrawals'
   | 'transfer'
@@ -14,7 +15,6 @@ export type NavSectionId =
   | 'wallet-address'
   | 'security'
   | 'support-tickets'
-  | 'jurisdictions'
   | 'downloads'
   | 'admin';
 
@@ -136,7 +136,7 @@ export interface KycSubmission {
   email: string;
   legalName: string;
   country: string;
-  jurisdictionStatus: 'Licensed / Regulated' | 'Permitted' | 'Restricted';
+  jurisdictionStatus?: 'Licensed / Regulated' | 'Permitted' | 'Restricted';
   dateOfBirth: string;
   documentType: KycDocumentType;
   documentLast4: string;
@@ -176,6 +176,32 @@ export interface ReferralMember {
   joinedAt: string;
 }
 
+export interface SecurityConfigState {
+  totpEnabled: boolean;
+  hasWithdrawalPin: boolean;
+  totpUpdatedAt?: string;
+  pinUpdatedAt?: string;
+}
+
+export interface WithdrawalVerificationInput {
+  pin?: string;
+  totpCode?: string;
+}
+
+export interface ReferralCommissionRecord {
+  id: string;
+  ownerId: string;
+  fromUid: string;
+  fromMemberId: string;
+  fromName: string;
+  stakeId: string;
+  level: number;
+  stakeAmount: number;
+  commissionAmount: number;
+  claimed: boolean;
+  date: string;
+}
+
 export interface MemberProfile {
   fullName: string;
   roleLabel: string;
@@ -192,6 +218,9 @@ export interface MemberState {
   kycStatus: KycStatus;
   kycTier: string;
   kycNote?: string;
+  referredBy?: string;
+  isFrozen?: boolean;
+  frozenReason?: string;
   incomeWallet: number;
   activationWallet: number;
   totalEarning: number;
@@ -219,4 +248,44 @@ export interface StakingPlan {
   dailyYieldPercent: number;
   durationDays: number;
   slvAutoCreditPercent: number;
+}
+
+export interface SlvStakingPlan {
+  id: string;
+  name: string;
+  tier: string;
+  minSlv: number;
+  maxSlv: number;
+  dailyYieldPercent: number;
+  apyPercent: number;
+  durationDays: number;
+}
+
+export interface BulkYieldRunSummary {
+  ranAt: string;
+  scope: 'all-members' | 'member-vaults';
+  membersScanned: number;
+  membersCredited: number;
+  vaultsProcessed: number;
+  totalYieldCredited: number;
+  totalSlvYieldCredited?: number;
+}
+
+export interface AdminMemberMetrics {
+  uid: string;
+  memberId: string;
+  fullName: string;
+  email: string;
+  roleLabel: string;
+  accountStatus: AccountStatus;
+  kycStatus: KycStatus;
+  referredBy?: string;
+  isFrozen?: boolean;
+  frozenReason?: string;
+  totalStaked: number;
+  incomeWallet: number;
+  activationWallet: number;
+  totalEarning: number;
+  levelEarning: number;
+  slvBalance: number;
 }

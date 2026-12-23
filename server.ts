@@ -1,3 +1,4 @@
+import { GoogleGenAI } from '@google/genai';
 import crypto from 'crypto';
 import express, { Request, Response } from 'express';
 import fs from 'fs';
@@ -311,9 +312,100 @@ async function fetchYahooQuote(symbol: string): Promise<StockQuote> {
   }
 }
 
+type GeminiChatModel =
+  | 'gemini-4-hydrogen'
+  | 'gemini-helium'
+  | 'gemini-3.5-flash-lite';
+
+const ALLOWED_GEMINI_MODELS = new Set<GeminiChatModel>([
+  'gemini-4-hydrogen',
+  'gemini-helium',
+  'gemini-3.5-flash-lite',
+]);
+
+const ROLE_SYSTEM_INSTRUCTIONS: Record<string, string> = {
+  'portfolio-strategist':
+    'You are the Solis Vault Portfolio & Staking Strategist. Analyze USD staking plans, SLV token staking APY vaults, daily accrual math, VIP milestone progression, and SLV-to-Activation-Wallet swaps. Give concrete, mathematically clear breakdowns grounded in the member vault context when provided, and keep guidance concise and actionable.',
+  'network-analyst':
+    'You are the Solis Vault Network & Commission Analyst. Help members understand multi-level referral commissions (L1–L5), direct downline activation momentum, team staking volume, and how referral rewards flow into Income Wallet payouts. Present calculations cleanly with structured numbers.',
+  'compliance-advisor':
+    'You are the Solis Vault KYC & Security Compliance Advisor. Guide members through Aadhaar & PAN verification steps, TOTP authenticator 2FA setup, 6-digit Withdrawal PIN readiness, supported withdrawal networks (BEP20, TRC20, ERC20, SOL), and account freeze resolution without asking for private keys, secrets, or PINs.',
+  'vault-concierge':
+    'You are the Solis Vault Quick Concierge. Provide fast, direct answers about deposits, internal transfers, withdrawals, staking durations, and where to find tools inside the Solis Vault CRM dashboard. Keep replies crisp and well-structured.',
+};
+
+function selectAutoGeminiModel(latestPrompt: string, turnCount: number): GeminiChatModel {
+  const lower = latestPrompt.toLowerCase();
+  const len = latestPrompt.trim().length;
+
+  const deepOrComplexPatterns =
+    /\b(analy[sz]e|audit|optimi[sz]e|strategy|compound|yield projection|break-even|risk|compare|forecast|math|calculate|roi|apy|why did|root cause|portfolio|step[- ]by[- ]step|workflow|scenario|plan|simulate|walk me through|checklist|multi[- ]step|troubleshoot|configure)\b/;
+  const quickLookupPatterns =
+    /\b(what is|where is|how much|minimum|fee|status|quick|summary|hello|hi|help)\b/;
+
+  if (deepOrComplexPatterns.test(lower) || len > 320 || turnCount >= 6) {
+    return 'gemini-4-hydrogen';
+  }
+  if (len <= 95 && quickLookupPatterns.test(lower)) {
+    return 'gemini-3.5-flash-lite';
+  }
+  return 'gemini-helium';
+}
+
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return null;
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+}
+
+function mapGeminiApiError(err: unknown): { status: number; message: string } {
+  const raw = err instanceof Error ? err.message : String(err || 'Gemini request failed.');
+  const statusFromErr =
+    err && typeof err === 'object' && 'status' in err && typeof (err as { status: unknown }).status === 'number'
+      ? (err as { status: number }).status
+      : 0;
+
+  if (
+    statusFromErr === 403 ||
+    /PERMISSION_DENIED|API_KEY_INVALID|API key not valid/i.test(raw)
+  ) {
+    return {
+      status: 403,
+      message:
+        'Gemini API key rejected or missing permissions. Please verify GEMINI_API_KEY in the Settings > Secrets panel.',
+    };
+  }
+  if (statusFromErr === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(raw)) {
+    return {
+      status: 429,
+      message:
+        'Gemini API quota or rate limit reached (429 RESOURCE_EXHAUSTED). Paid models require a billing-enabled API key in Settings > Secrets.',
+    };
+  }
+  if (statusFromErr === 404 || /NOT_FOUND/i.test(raw)) {
+    return {
+      status: 404,
+      message: `Requested Gemini model or interaction endpoint was not found: ${raw}`,
+    };
+  }
+  if (statusFromErr === 400 || /INVALID_ARGUMENT/i.test(raw)) {
+    return {
+      status: 400,
+      message: `Invalid request parameters for Gemini API: ${raw}`,
+    };
+  }
+  return {
+    status: statusFromErr >= 400 && statusFromErr < 600 ? statusFromErr : 502,
+    message: raw || 'Unable to complete Gemini chat request.',
+  };
+}
+
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '32kb' }));
+  app.use(express.json({ limit: '256kb' }));
 
   app.get('/api/kyc/status', (_req, res) => {
     const cfg = getLiveKycProviderConfig();
@@ -756,6 +848,278 @@ async function startServer() {
       quotes,
       failed,
     });
+  });
+
+  app.post('/api/gemini/chat', async (req, res) => {
+    const caller = await verifyFirebaseCaller(req, res);
+    if (!caller) return;
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error:
+          'GEMINI_API_KEY is not configured on the server. Please add or select an API key in the Settings > Secrets panel.',
+      });
+      return;
+    }
+
+    const rawMessages = req.body?.messages;
+    if (!Array.isArray(rawMessages) || rawMessages.length === 0) {
+      res.status(400).json({ error: 'Conversation messages array is required.' });
+      return;
+    }
+
+    const cleanedMessages: Array<{ role: 'user' | 'assistant'; text: string }> = [];
+    for (const item of rawMessages.slice(-40)) {
+      if (!item || typeof item !== 'object') continue;
+      const role = (item as { role?: unknown }).role;
+      const text = (item as { text?: unknown }).text;
+      if ((role === 'user' || role === 'assistant') && typeof text === 'string') {
+        const trimmed = text.trim();
+        if (trimmed.length > 0) {
+          cleanedMessages.push({
+            role,
+            text: trimmed.slice(0, 8000),
+          });
+        }
+      }
+    }
+
+    if (cleanedMessages.length === 0 || cleanedMessages[cleanedMessages.length - 1].role !== 'user') {
+      res.status(400).json({ error: 'Latest message in the conversation must be a non-empty user prompt.' });
+      return;
+    }
+
+    const requestedModel = typeof req.body?.model === 'string' ? req.body.model.trim() : 'auto';
+    let resolvedModel: GeminiChatModel;
+    if (requestedModel === 'auto') {
+      resolvedModel = selectAutoGeminiModel(
+        cleanedMessages[cleanedMessages.length - 1].text,
+        cleanedMessages.length
+      );
+    } else if (ALLOWED_GEMINI_MODELS.has(requestedModel as GeminiChatModel)) {
+      resolvedModel = requestedModel as GeminiChatModel;
+    } else {
+      res.status(400).json({ error: `Unsupported model "${requestedModel}".` });
+      return;
+    }
+
+    const roleId =
+      typeof req.body?.roleId === 'string' && ROLE_SYSTEM_INSTRUCTIONS[req.body.roleId]
+        ? req.body.roleId
+        : 'portfolio-strategist';
+    const customInstruction =
+      typeof req.body?.systemInstruction === 'string'
+        ? req.body.systemInstruction.trim().slice(0, 2000)
+        : '';
+    const baseInstruction = customInstruction || ROLE_SYSTEM_INSTRUCTIONS[roleId];
+
+    const vaultContext =
+      req.body?.vaultContext && typeof req.body.vaultContext === 'object'
+        ? (req.body.vaultContext as Record<string, unknown>)
+        : null;
+
+    let contextBlock = '';
+    if (vaultContext) {
+      const safeFields = [
+        ['Member ID', vaultContext.memberId],
+        ['Account Status', vaultContext.accountStatus],
+        ['VIP Tier', vaultContext.vipTier],
+        ['KYC Status', vaultContext.kycStatus],
+        ['Activation Wallet USD', vaultContext.activationWallet],
+        ['Income Wallet USD', vaultContext.incomeWallet],
+        ['Total Staked USD', vaultContext.totalStaked],
+        ['Total Earnings USD', vaultContext.totalEarning],
+        ['Level Earnings USD', vaultContext.levelEarning],
+        ['SLV Balance', vaultContext.slvBalance],
+        ['Active Stakes Count', vaultContext.activeStakesCount],
+        ['Direct Referrals Count', vaultContext.referralsCount],
+        ['2FA Enabled', vaultContext.twoFactorEnabled],
+        ['Withdrawal PIN Set', vaultContext.hasWithdrawalPin],
+        ['Account Frozen', vaultContext.isFrozen],
+      ]
+        .filter(([, value]) => value !== undefined && value !== null && value !== '')
+        .map(([label, value]) => `- ${label}: ${String(value).slice(0, 120)}`);
+
+      if (safeFields.length > 0) {
+        contextBlock = `\n\nSigned-in Member Live Vault Snapshot (read-only context):\n${safeFields.join('\n')}`;
+      }
+    }
+
+    const systemInstruction = `${baseInstruction}\nAlways maintain multi-turn continuity with prior messages in this thread. Never ask for passwords, private keys, TOTP secrets, or withdrawal PINs.${contextBlock}`;
+
+    const inputSteps = cleanedMessages.map((msg) => ({
+      type: msg.role === 'user' ? ('user_input' as const) : ('model_output' as const),
+      content: [{ type: 'text' as const, text: msg.text }],
+    }));
+
+    const wantsStream = req.body?.stream !== false;
+    const startedAt = Date.now();
+
+    if (!wantsStream) {
+      try {
+        const interaction = await ai.interactions.create({
+          model: resolvedModel,
+          input: inputSteps,
+          system_instruction: systemInstruction,
+          ...(resolvedModel === 'gemini-4-hydrogen'
+            ? { generation_config: { thinking_level: 'high' as const } }
+            : {}),
+          store: false,
+        });
+
+        const text =
+          interaction.output_text ||
+          (Array.isArray(interaction.steps)
+            ? interaction.steps
+                .filter((s) => s.type === 'model_output')
+                .flatMap((s) => (Array.isArray(s.content) ? s.content : []))
+                .filter(
+                  (c): c is { type: 'text'; text: string } =>
+                    Boolean(c && c.type === 'text' && typeof c.text === 'string')
+                )
+                .map((c) => c.text)
+                .join('')
+            : '');
+
+        const thoughtSummary = Array.isArray(interaction.steps)
+          ? interaction.steps
+              .filter((s) => s.type === 'thought')
+              .flatMap((s) => (Array.isArray(s.summary) ? s.summary : []))
+              .filter(
+                (c): c is { type: 'text'; text: string } =>
+                  Boolean(c && c.type === 'text' && typeof c.text === 'string')
+              )
+              .map((c) => c.text)
+              .join('\n\n')
+              .trim()
+          : '';
+
+        res.json({
+          ok: true,
+          model: resolvedModel,
+          roleId,
+          text,
+          thoughtSummary: thoughtSummary || undefined,
+          latencyMs: Date.now() - startedAt,
+        });
+        return;
+      } catch (err) {
+        const mapped = mapGeminiApiError(err);
+        res.status(mapped.status).json({ error: mapped.message, model: resolvedModel });
+        return;
+      }
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const writeEvent = (payload: Record<string, unknown>) => {
+      if (!res.writableEnded) {
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      }
+    };
+
+    writeEvent({ type: 'meta', model: resolvedModel, roleId });
+
+    try {
+      const maxAttempts = 2;
+      let streamStarted = false;
+
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          const stream = await ai.interactions.create({
+            model: resolvedModel,
+            input: inputSteps,
+            system_instruction: systemInstruction,
+            ...(resolvedModel === 'gemini-4-hydrogen'
+              ? { generation_config: { thinking_level: 'high' as const } }
+              : {}),
+            stream: true,
+            store: false,
+          });
+
+          let fullText = '';
+          let thoughtSummary = '';
+
+          for await (const event of stream) {
+            streamStarted = true;
+            if (event.event_type === 'step.delta' && event.delta) {
+              if (event.delta.type === 'text' && event.delta.text) {
+                fullText += event.delta.text;
+                writeEvent({ type: 'delta', text: event.delta.text });
+              } else if (
+                event.delta.type === 'thought_summary' &&
+                'content' in event.delta &&
+                event.delta.content &&
+                typeof event.delta.content === 'object' &&
+                'type' in event.delta.content &&
+                event.delta.content.type === 'text' &&
+                'text' in event.delta.content &&
+                typeof event.delta.content.text === 'string'
+              ) {
+                thoughtSummary += event.delta.content.text;
+              }
+            } else if (event.event_type === 'interaction.completed' && event.interaction) {
+              if (!fullText && Array.isArray(event.interaction.steps)) {
+                const completedText = event.interaction.steps
+                  .filter((s) => s.type === 'model_output')
+                  .flatMap((s) => (Array.isArray(s.content) ? s.content : []))
+                  .filter(
+                    (c): c is { type: 'text'; text: string } =>
+                      Boolean(c && c.type === 'text' && typeof c.text === 'string')
+                  )
+                  .map((c) => c.text)
+                  .join('');
+                if (completedText) {
+                  fullText = completedText;
+                  writeEvent({ type: 'delta', text: fullText });
+                }
+              }
+              if (!thoughtSummary && Array.isArray(event.interaction.steps)) {
+                thoughtSummary = event.interaction.steps
+                  .filter((s) => s.type === 'thought')
+                  .flatMap((s) => (Array.isArray(s.summary) ? s.summary : []))
+                  .filter(
+                    (c): c is { type: 'text'; text: string } =>
+                      Boolean(c && c.type === 'text' && typeof c.text === 'string')
+                  )
+                  .map((c) => c.text)
+                  .join('\n\n')
+                  .trim();
+              }
+            }
+          }
+
+          writeEvent({
+            type: 'done',
+            model: resolvedModel,
+            roleId,
+            text: fullText,
+            thoughtSummary: thoughtSummary || undefined,
+            latencyMs: Date.now() - startedAt,
+          });
+          res.end();
+          return;
+        } catch (err) {
+          const mapped = mapGeminiApiError(err);
+          const isTransient = mapped.status >= 500 && !streamStarted && attempt < maxAttempts;
+          if (isTransient) {
+            await new Promise((r) => setTimeout(r, 450 * attempt));
+            continue;
+          }
+          writeEvent({ type: 'error', status: mapped.status, error: mapped.message, model: resolvedModel });
+          res.end();
+          return;
+        }
+      }
+    } catch (err) {
+      const mapped = mapGeminiApiError(err);
+      writeEvent({ type: 'error', status: mapped.status, error: mapped.message, model: resolvedModel });
+      res.end();
+    }
   });
 
   if (process.env.NODE_ENV !== 'production') {

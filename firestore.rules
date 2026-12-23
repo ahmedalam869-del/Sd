@@ -39,6 +39,14 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/users/$(userId));
     }
 
+    function isNotFrozenDoc(docData) {
+      return !('isFrozen' in docData) || docData.isFrozen != true;
+    }
+
+    function isNotFrozen(userId) {
+      return isNotFrozenDoc(get(/databases/$(database)/documents/users/$(userId)).data);
+    }
+
     function isValidStatus(val) {
       return val is string && (val == 'Completed' || val == 'Pending' || val == 'Processing' || val == 'Rejected');
     }
@@ -67,6 +75,7 @@ service cloud.firestore {
       data.keys().hasOnly([
         'uid', 'memberId', 'referredBy', 'fullName', 'roleLabel', 'email', 'phone', 'country',
         'twoFactorEnabled', 'accountStatus', 'kycStatus', 'kycTier', 'kycNote',
+        'isFrozen', 'frozenReason',
         'incomeWallet', 'activationWallet', 'totalEarning', 'totalStaked',
         'levelEarning', 'levelEarningsBreakdown', 'slvBalance', 'createdAt', 'updatedAt'
       ]) &&
@@ -83,6 +92,8 @@ service cloud.firestore {
       (!('kycStatus' in data) || isValidKycStatus(data.kycStatus)) &&
       (!('kycTier' in data) || (data.kycTier is string && data.kycTier.size() <= 80)) &&
       (!('kycNote' in data) || (data.kycNote is string && data.kycNote.size() <= 300)) &&
+      (!('isFrozen' in data) || data.isFrozen is bool) &&
+      (!('frozenReason' in data) || (data.frozenReason is string && data.frozenReason.size() <= 240)) &&
       data.incomeWallet is number && data.incomeWallet >= 0 &&
       data.activationWallet is number && data.activationWallet >= 0 &&
       data.totalEarning is number && data.totalEarning >= 0 &&
@@ -291,6 +302,52 @@ service cloud.firestore {
       data.createdAt == request.time;
     }
 
+    function isValidReferralCode(data, memberCode) {
+      return data.keys().hasAll(['ownerUid', 'memberId', 'createdAt']) &&
+      data.keys().hasOnly(['ownerUid', 'memberId', 'uplineUid', 'uplineMemberId', 'createdAt']) &&
+      data.ownerUid is string && isValidId(data.ownerUid) &&
+      data.memberId is string && data.memberId == memberCode &&
+      data.memberId.size() >= 4 && data.memberId.size() <= 32 && data.memberId.matches('^[A-Z0-9]+$') &&
+      (!('uplineUid' in data) || (data.uplineUid is string && isValidId(data.uplineUid) && data.uplineUid != data.ownerUid)) &&
+      (!('uplineMemberId' in data) || (data.uplineMemberId is string && data.uplineMemberId.size() >= 4 && data.uplineMemberId.size() <= 32 && data.uplineMemberId.matches('^[A-Z0-9]+$') && data.uplineMemberId != data.memberId)) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidCommission(data, userId) {
+      return data.keys().hasAll([
+        'ownerId', 'fromUid', 'fromMemberId', 'fromName', 'stakeId',
+        'level', 'stakeAmount', 'commissionAmount', 'claimed', 'date', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'fromUid', 'fromMemberId', 'fromName', 'stakeId',
+        'level', 'stakeAmount', 'commissionAmount', 'claimed', 'date', 'createdAt', 'claimedAt'
+      ]) &&
+      data.ownerId is string && data.ownerId == userId &&
+      data.fromUid is string && isValidId(data.fromUid) &&
+      data.fromMemberId is string && data.fromMemberId.size() >= 4 && data.fromMemberId.size() <= 32 && data.fromMemberId.matches('^[A-Z0-9]+$') &&
+      data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 100 &&
+      data.stakeId is string && isValidId(data.stakeId) &&
+      data.level is number && data.level >= 1 && data.level <= 5 &&
+      data.stakeAmount is number && data.stakeAmount > 0 &&
+      data.commissionAmount is number && data.commissionAmount > 0 &&
+      data.commissionAmount <= data.stakeAmount * 0.081 &&
+      data.claimed is bool &&
+      data.date is string && data.date.size() >= 1 && data.date.size() <= 40 &&
+      data.createdAt is timestamp &&
+      (!('claimedAt' in data) || data.claimedAt is timestamp);
+    }
+
+    function isValidSecuritySetting(data, userId) {
+      return data.keys().hasAll(['ownerId', 'totpEnabled', 'updatedAt']) &&
+      data.keys().hasOnly(['ownerId', 'totpEnabled', 'totpSecret', 'withdrawalPinHash', 'withdrawalPinSalt', 'updatedAt']) &&
+      data.ownerId is string && data.ownerId == userId &&
+      data.totpEnabled is bool &&
+      (!('totpSecret' in data) || (data.totpSecret is string && data.totpSecret.size() <= 128)) &&
+      (!('withdrawalPinHash' in data) || (data.withdrawalPinHash is string && data.withdrawalPinHash.size() <= 128)) &&
+      (!('withdrawalPinSalt' in data) || (data.withdrawalPinSalt is string && data.withdrawalPinSalt.size() <= 64)) &&
+      data.updatedAt is timestamp;
+    }
+
     // Connection check document (read-only)
     match /test/connection {
       allow get: if true;
@@ -338,7 +395,8 @@ service cloud.firestore {
         incoming().status == 'Processing' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        userExists(request.auth.uid);
+        userExists(request.auth.uid) &&
+        isNotFrozen(request.auth.uid);
       allow update: if isValidId(withdrawalId) && isAdmin() &&
         isValidAdminWithdrawal(incoming()) &&
         existing().status in ['Pending', 'Processing'] &&
@@ -371,6 +429,28 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Zero-PII Referral Code Directory (Upline Sponsor Lookup)
+    match /referralCodes/{memberCode} {
+      allow get: if isVerifiedEmail() && memberCode.size() >= 4 && memberCode.size() <= 32 && memberCode.matches('^[A-Z0-9]+$');
+      allow list: if false;
+      allow create: if isVerifiedEmail() &&
+        isValidReferralCode(incoming(), memberCode) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        userExists(request.auth.uid);
+      allow update: if isVerifiedEmail() &&
+        isValidReferralCode(incoming(), memberCode) &&
+        existing().ownerUid == request.auth.uid &&
+        !('uplineUid' in existing()) &&
+        ('uplineUid' in incoming()) &&
+        ('uplineMemberId' in incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().memberId == existing().memberId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['uplineUid', 'uplineMemberId']);
+      allow delete: if false;
+    }
+
     // Private member account document
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -378,6 +458,8 @@ service cloud.firestore {
       allow create: if isValidId(userId) && isOwner(userId) &&
         isValidUserAccount(incoming(), userId) &&
         (!('kycStatus' in incoming()) || incoming().kycStatus == 'Unverified') &&
+        (!('isFrozen' in incoming()) || incoming().isFrozen == false) &&
+        (!('frozenReason' in incoming()) || incoming().frozenReason == '') &&
         incoming().incomeWallet == 0 &&
         incoming().activationWallet == 0 &&
         incoming().totalEarning == 0 &&
@@ -395,13 +477,26 @@ service cloud.firestore {
         (
           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'email', 'phone', 'country', 'updatedAt'])) ||
           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['twoFactorEnabled', 'updatedAt'])) ||
+          (
+            isOwner(userId) &&
+            isNotFrozenDoc(existing()) &&
+            (!('referredBy' in existing()) || existing().referredBy == '') &&
+            ('referredBy' in incoming()) &&
+            incoming().referredBy is string &&
+            incoming().referredBy.size() >= 4 &&
+            incoming().referredBy != existing().memberId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['referredBy', 'updatedAt'])
+          ) ||
           (isOwner(userId) && incoming().kycStatus == 'Pending' && incoming().diff(existing()).affectedKeys().hasOnly(['kycStatus', 'kycTier', 'kycNote', 'country', 'updatedAt'])) ||
-          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+          (isOwner(userId) && isNotFrozenDoc(existing()) && incoming().diff(existing()).affectedKeys().hasOnly([
             'accountStatus', 'incomeWallet', 'activationWallet', 'totalEarning',
             'totalStaked', 'levelEarning', 'levelEarningsBreakdown', 'slvBalance', 'updatedAt'
           ])) ||
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['kycStatus', 'kycTier', 'kycNote', 'updatedAt'])) ||
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['incomeWallet', 'updatedAt']))
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'isFrozen', 'frozenReason', 'roleLabel', 'accountStatus',
+            'activationWallet', 'incomeWallet', 'slvBalance', 'totalEarning', 'updatedAt'
+          ]))
         );
       allow delete: if isValidId(userId) && isOwner(userId);
 
@@ -423,8 +518,8 @@ service cloud.firestore {
 
       match /payouts/{payoutId} {
         allow get: if isValidId(userId) && isValidId(payoutId) && (isOwner(userId) || isAdmin());
-        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
-        allow create: if isValidId(userId) && isValidId(payoutId) && isOwner(userId) &&
+        allow list: if (isOwner(userId) && existing().ownerId == request.auth.uid) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(payoutId) && (isOwner(userId) || isAdmin()) &&
           isValidPayout(incoming(), userId) && userExists(userId);
         allow update, delete: if false;
       }
@@ -436,7 +531,8 @@ service cloud.firestore {
           isValidWithdrawal(incoming(), userId) &&
           incoming().status == 'Processing' &&
           incoming().createdAt == request.time &&
-          userExists(userId);
+          userExists(userId) &&
+          isNotFrozen(userId);
         allow update: if isValidId(userId) && isValidId(withdrawalId) && isAdmin() &&
           isValidWithdrawal(incoming(), userId) &&
           existing().status in ['Pending', 'Processing'] &&
@@ -450,20 +546,22 @@ service cloud.firestore {
       }
 
       match /stakes/{stakeId} {
-        allow get: if isValidId(userId) && isValidId(stakeId) && isOwner(userId);
-        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow get: if isValidId(userId) && isValidId(stakeId) && (isOwner(userId) || isAdmin());
+        allow list: if (isOwner(userId) && existing().ownerId == request.auth.uid) || isAdmin();
         allow create: if isValidId(userId) && isValidId(stakeId) && isOwner(userId) &&
           isValidStake(incoming(), userId) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
-          userExists(userId);
-        allow update: if isValidId(userId) && isValidId(stakeId) && isOwner(userId) &&
+          userExists(userId) &&
+          isNotFrozen(userId);
+        allow update: if isValidId(userId) && isValidId(stakeId) && (isOwner(userId) || isAdmin()) &&
           existing().status != 'Completed' &&
           isValidStake(incoming(), userId) &&
           incoming().ownerId == existing().ownerId &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['accruedProfit', 'status', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['accruedProfit', 'status', 'updatedAt']) &&
+          (isAdmin() || isNotFrozen(userId));
         allow delete: if false;
       }
 
@@ -494,12 +592,27 @@ service cloud.firestore {
       }
 
       match /referrals/{referralId} {
-        allow get: if isValidId(userId) && isValidId(referralId) && isOwner(userId);
+        allow get: if isValidId(userId) && isValidId(referralId) &&
+          (isOwner(userId) || (isVerifiedEmail() && referralId == request.auth.uid));
         allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
-        allow create: if isValidId(userId) && isValidId(referralId) && isOwner(userId) &&
+        allow create: if isValidId(userId) && isValidId(referralId) &&
           isValidReferral(incoming(), userId) &&
           incoming().createdAt == request.time &&
-          userExists(userId);
+          userExists(userId) &&
+          (
+            isOwner(userId) ||
+            (
+              isVerifiedEmail() &&
+              referralId == request.auth.uid &&
+              request.auth.uid != userId &&
+              incoming().status == 'Inactive' &&
+              incoming().totalStaked == 0 &&
+              (!('commissionGenerated' in incoming()) || incoming().commissionGenerated == 0) &&
+              incoming().updatedAt == request.time &&
+              userExists(request.auth.uid) &&
+              incoming().memberId == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.memberId
+            )
+          );
         allow update: if isValidId(userId) && isValidId(referralId) && isOwner(userId) &&
           isValidReferral(incoming(), userId) &&
           incoming().ownerId == existing().ownerId &&
@@ -507,6 +620,50 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly(['totalStaked', 'commissionGenerated', 'status', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /commissions/{commissionId} {
+        allow get: if isValidId(userId) && isValidId(commissionId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(commissionId) && isVerifiedEmail() &&
+          isValidCommission(incoming(), userId) &&
+          incoming().fromUid == request.auth.uid &&
+          request.auth.uid != userId &&
+          incoming().claimed == false &&
+          incoming().createdAt == request.time &&
+          isNotFrozen(request.auth.uid) &&
+          exists(/databases/$(database)/documents/users/$(userId)/referrals/$(request.auth.uid)) &&
+          existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/stakes/$(incoming().stakeId)) &&
+          getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/stakes/$(incoming().stakeId)).data.createdAt == request.time &&
+          getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/stakes/$(incoming().stakeId)).data.principal == incoming().stakeAmount;
+        allow update: if isValidId(userId) && isValidId(commissionId) && isOwner(userId) &&
+          isValidCommission(incoming(), userId) &&
+          existing().claimed == false &&
+          incoming().claimed == true &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().fromUid == existing().fromUid &&
+          incoming().stakeId == existing().stakeId &&
+          incoming().stakeAmount == existing().stakeAmount &&
+          incoming().commissionAmount == existing().commissionAmount &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().claimedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['claimed', 'claimedAt']);
+        allow delete: if false;
+      }
+
+      match /securitySettings/{settingId} {
+        allow get: if isValidId(userId) && settingId == 'config' && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId) && settingId == 'config' && isOwner(userId) &&
+          isValidSecuritySetting(incoming(), userId) &&
+          incoming().updatedAt == request.time &&
+          userExists(userId);
+        allow update: if isValidId(userId) && settingId == 'config' && isOwner(userId) &&
+          isValidSecuritySetting(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['totpEnabled', 'totpSecret', 'withdrawalPinHash', 'withdrawalPinSalt', 'updatedAt']);
         allow delete: if false;
       }
 

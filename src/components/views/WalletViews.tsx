@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   Layers,
   ArrowDownCircle,
@@ -12,16 +12,40 @@ import {
   Zap,
   AlertCircle,
   Sparkles,
+  Clock,
+  Play,
+  Square,
+  RefreshCw,
+  Gem,
+  ShieldCheck,
+  KeyRound,
+  LogOut,
 } from 'lucide-react';
 import {
+  ActiveStake,
+  BulkYieldRunSummary,
   MemberState,
   NavSectionId,
+  SlvStakingPlan,
   StakingPlan,
   TransactionType,
+  WithdrawalVerificationInput,
 } from '../../types/dashboard';
-import { DEPOSIT_NETWORKS, STAKING_PLANS } from '../../data/initialState';
-import { JURISDICTION_LAWS } from '../../data/jurisdictionLaws';
+import {
+  DEPOSIT_NETWORKS,
+  SLV_STAKING_PLANS,
+  STAKING_PLANS,
+  isSlvStakePlan,
+} from '../../data/initialState';
 import { DepositQrCard } from '../DepositQrCard';
+import { SlvStakingBreakdownChart } from '../SlvStakingBreakdownChart';
+import { VipMilestoneBadge } from '../VipMilestoneBadge';
+import {
+  BASE_SLV_USD_RATE,
+  getEffectiveVipPerks,
+  getNextVipMilestone,
+  VIP_MILESTONES,
+} from '../../utils/vipMilestones';
 
 const formatUsd = (amount: number) =>
   `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -31,39 +55,126 @@ const formatUsd = (amount: number) =>
 /* -------------------------------------------------------------------------- */
 interface StakingViewProps {
   state: MemberState;
+  isAdmin: boolean;
   onStake: (plan: StakingPlan, amount: number) => void;
+  onStakeSlv: (plan: SlvStakingPlan, slvAmount: number) => void;
+  onCloseStake: (stake: ActiveStake) => Promise<void>;
   onSimulateDailyYield: () => void;
+  onRunBulkYieldSimulation: () => Promise<BulkYieldRunSummary | null>;
   onNavigate: (section: NavSectionId) => void;
 }
 
 export const StakingView: React.FC<StakingViewProps> = ({
   state,
+  isAdmin,
   onStake,
+  onStakeSlv,
+  onCloseStake,
   onSimulateDailyYield,
+  onRunBulkYieldSimulation,
   onNavigate,
 }) => {
+  const [vaultMode, setVaultMode] = useState<'usd' | 'slv'>('usd');
   const [selectedPlanId, setSelectedPlanId] = useState<string>(STAKING_PLANS[0].id);
   const [stakeAmount, setStakeAmount] = useState<string>('100');
+  const [selectedSlvPlanId, setSelectedSlvPlanId] = useState<string>(SLV_STAKING_PLANS[0].id);
+  const [slvStakeAmount, setSlvStakeAmount] = useState<string>(
+    String(SLV_STAKING_PLANS[0].minSlv)
+  );
+  const [confirmCloseId, setConfirmCloseId] = useState<string | null>(null);
+  const [closingStakeId, setClosingStakeId] = useState<string | null>(null);
+  const [bulkRunning, setBulkRunning] = useState(false);
+  const [scheduleEnabled, setScheduleEnabled] = useState(false);
+  const [scheduleIntervalSec, setScheduleIntervalSec] = useState<number>(30);
+  const [secondsLeft, setSecondsLeft] = useState<number>(30);
+  const [lastBulkRun, setLastBulkRun] = useState<BulkYieldRunSummary | null>(null);
+  const [bulkRunError, setBulkRunError] = useState<string | null>(null);
+  const bulkFnRef = useRef(onRunBulkYieldSimulation);
+  bulkFnRef.current = onRunBulkYieldSimulation;
+  const bulkBusyRef = useRef(false);
+  const vaultSectionRef = useRef<HTMLDivElement | null>(null);
+
+  const executeBulkSimulation = useCallback(async () => {
+    if (bulkBusyRef.current) return;
+    bulkBusyRef.current = true;
+    setBulkRunning(true);
+    setBulkRunError(null);
+    try {
+      const summary = await bulkFnRef.current();
+      if (summary) setLastBulkRun(summary);
+    } catch (err) {
+      setBulkRunError(err instanceof Error ? err.message : 'Bulk yield accrual failed.');
+      setScheduleEnabled(false);
+    } finally {
+      bulkBusyRef.current = false;
+      setBulkRunning(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!scheduleEnabled) {
+      setSecondsLeft(scheduleIntervalSec);
+      return;
+    }
+    setSecondsLeft(scheduleIntervalSec);
+    const timer = window.setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          void executeBulkSimulation();
+          return scheduleIntervalSec;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [scheduleEnabled, scheduleIntervalSec, executeBulkSimulation]);
 
   const selectedPlan =
     STAKING_PLANS.find((p) => p.id === selectedPlanId) || STAKING_PLANS[0];
+  const selectedSlvPlan =
+    SLV_STAKING_PLANS.find((p) => p.id === selectedSlvPlanId) || SLV_STAKING_PLANS[0];
   const parsedAmount = parseFloat(stakeAmount) || 0;
-  const slvAutoCredit = parsedAmount * (selectedPlan.slvAutoCreditPercent / 100);
-  const dailyProfit = parsedAmount * (selectedPlan.dailyYieldPercent / 100);
-  const matchedLaw = JURISDICTION_LAWS.find(
-    (j) => j.country.toLowerCase() === state.profile.country.trim().toLowerCase()
+  const parsedSlvAmount = parseFloat(slvStakeAmount) || 0;
+  const vipPerks = getEffectiveVipPerks(state.totalStaked);
+  const nextVip = getNextVipMilestone(state.totalStaked);
+  const effectiveDailyRate = Number(
+    (selectedPlan.dailyYieldPercent + vipPerks.dailyYieldBoostPercent).toFixed(2)
   );
-  const isRestrictedJurisdiction = matchedLaw?.status === 'Restricted';
+  const effectiveSlvDailyRate = Number(
+    (selectedSlvPlan.dailyYieldPercent + vipPerks.dailyYieldBoostPercent).toFixed(2)
+  );
+  const effectiveSlvApy = Number((effectiveSlvDailyRate * 365).toFixed(1));
+  const slvAutoCredit = parsedAmount * (selectedPlan.slvAutoCreditPercent / 100);
+  const dailyProfit = parsedAmount * (effectiveDailyRate / 100);
+  const dailySlvReward = parsedSlvAmount * (effectiveSlvDailyRate / 100);
+  const termSlvReward = dailySlvReward * selectedSlvPlan.durationDays;
+  const stakedSlvTotal = useMemo(
+    () =>
+      state.activeStakes
+        .filter((s) => s.status !== 'Completed' && isSlvStakePlan(s.planName))
+        .reduce((sum, s) => sum + s.principal, 0),
+    [state.activeStakes]
+  );
   const kycApproved = state.kycStatus === 'Approved';
-  const complianceReady = kycApproved && !isRestrictedJurisdiction;
+  const complianceReady = kycApproved && !state.isFrozen;
   const canStake =
     complianceReady &&
     parsedAmount >= selectedPlan.minAmount &&
     parsedAmount <= selectedPlan.maxAmount &&
     parsedAmount <= state.activationWallet;
+  const canStakeSlv =
+    complianceReady &&
+    parsedSlvAmount >= selectedSlvPlan.minSlv &&
+    parsedSlvAmount <= selectedSlvPlan.maxSlv &&
+    parsedSlvAmount <= state.slvBalance;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (vaultMode === 'slv') {
+      if (!canStakeSlv) return;
+      onStakeSlv(selectedSlvPlan, parsedSlvAmount);
+      return;
+    }
     if (!canStake) return;
     onStake(selectedPlan, parsedAmount);
   };
@@ -76,23 +187,19 @@ export const StakingView: React.FC<StakingViewProps> = ({
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <div>
               <div className="font-bold">
-                {isRestrictedJurisdiction
-                  ? `Staking Blocked — Restricted Jurisdiction (${matchedLaw?.country})`
-                  : `Staking Locked — KYC Status: ${state.kycStatus}`}
+                Staking Locked — KYC Status: {state.kycStatus}
               </div>
               <p className="mt-0.5 opacity-90">
-                {isRestrictedJurisdiction
-                  ? 'Vault staking is paused for restricted regulatory regimes. Review Jurisdiction Laws or update your verified residence.'
-                  : 'Staking positions require an Admin-approved KYC verification tied to your jurisdiction.'}
+                Staking positions require an Admin-approved KYC verification on your account.
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => onNavigate(isRestrictedJurisdiction ? 'jurisdictions' : 'kyc')}
+            onClick={() => onNavigate('kyc')}
             className="px-3.5 py-2 rounded-lg bg-[var(--sv-accent)] hover:bg-[var(--sv-accent-hover)] text-[var(--sv-accent-ink)] text-xs font-bold whitespace-nowrap cursor-pointer"
           >
-            {isRestrictedJurisdiction ? 'Review Jurisdiction Laws' : 'Complete KYC Verification'}
+            Complete KYC Verification
           </button>
         </div>
       )}
@@ -127,151 +234,549 @@ export const StakingView: React.FC<StakingViewProps> = ({
 
         <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-5">
           <div className="text-[11px] font-semibold tracking-wider text-[var(--sv-text-muted)] uppercase">
-            SLV AUTO-CREDIT BALANCE
+            SLV AVAILABLE / STAKED
           </div>
           <div className="text-2xl font-bold text-[var(--sv-accent-text)] font-mono-tabular mt-1.5">
             {state.slvBalance.toFixed(4)} SLV
           </div>
-          <div className="mt-2 text-xs text-[var(--sv-text-subtle)]">
-            0.02% auto-credit on every stake
+          <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+            <span className="text-[var(--sv-text-subtle)] font-mono-tabular">
+              {stakedSlvTotal > 0
+                ? `${stakedSlvTotal.toFixed(4)} SLV staked`
+                : `Est. ${formatUsd(state.slvBalance * vipPerks.effectiveSlvRateUsd)} USD`}
+            </span>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setVaultMode('slv')}
+                className="text-[var(--sv-accent-text)] hover:underline font-semibold cursor-pointer"
+              >
+                Stake SLV
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('transfer')}
+                className="text-sky-700 dark:text-sky-400 hover:underline font-semibold cursor-pointer"
+              >
+                Swap SLV &rarr;
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
+      {/* Active VIP Tier Perks Strip */}
+      <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <VipMilestoneBadge totalStaked={state.totalStaked} size="sm" />
+          <div className="text-xs text-[var(--sv-text-primary)] font-semibold">
+            {vipPerks.tierId === 'standard'
+              ? 'Standard Tier — Unlock Bronze VIP at $500 staked'
+              : `${vipPerks.tierLabel} VIP Perks Active`}
+          </div>
+          {nextVip && (
+            <span className="text-[11px] font-mono-tabular text-[var(--sv-text-muted)]">
+              (${Math.max(0, nextVip.minVolume - state.totalStaked).toLocaleString()} to {nextVip.label})
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono-tabular">
+          <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 font-semibold">
+            Yield Boost: +{vipPerks.dailyYieldBoostPercent.toFixed(2)}%/day
+          </span>
+          <span className="px-2.5 py-1 rounded-lg bg-sky-500/10 border border-sky-500/25 text-sky-700 dark:text-sky-300 font-semibold">
+            Withdrawal Fee: {vipPerks.withdrawalFeePercent.toFixed(2)}%
+          </span>
+          <span className="px-2.5 py-1 rounded-lg bg-[var(--sv-accent-soft)] border border-[var(--sv-accent-border)] text-[var(--sv-accent-text)] font-semibold">
+            SLV Swap Rate: ${vipPerks.effectiveSlvRateUsd.toFixed(2)}/SLV
+            {vipPerks.slvSwapBonusPercent > 0 ? ` (+${vipPerks.slvSwapBonusPercent}%)` : ''}
+          </span>
+        </div>
+      </div>
+
       {/* Vault Tier Selector + Stake Form */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+      <div ref={vaultSectionRef} className="grid grid-cols-1 xl:grid-cols-12 gap-4">
         <div className="xl:col-span-7 bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Layers className="w-4 h-4 text-[var(--sv-accent-text)]" />
+              {vaultMode === 'slv' ? (
+                <Gem className="w-4 h-4 text-[var(--sv-accent-text)]" />
+              ) : (
+                <Layers className="w-4 h-4 text-[var(--sv-accent-text)]" />
+              )}
               <h2 className="text-sm font-semibold text-[var(--sv-text-primary)]">
-                Select Staking Vault
+                {vaultMode === 'slv' ? 'SLV Token Staking Vaults' : 'Select Staking Vault'}
               </h2>
+            </div>
+
+            <div className="inline-flex items-center p-1 rounded-lg bg-[var(--sv-input)] border border-[var(--sv-border)]">
+              <button
+                type="button"
+                onClick={() => setVaultMode('usd')}
+                className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  vaultMode === 'usd'
+                    ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
+                    : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-primary)]'
+                }`}
+              >
+                USD Vaults
+              </button>
+              <button
+                type="button"
+                onClick={() => setVaultMode('slv')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  vaultMode === 'slv'
+                    ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
+                    : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-primary)]'
+                }`}
+              >
+                <Gem className="w-3 h-3" />
+                <span>SLV Token Vault (APY)</span>
+              </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {STAKING_PLANS.map((plan) => {
-              const active = plan.id === selectedPlan.id;
-              return (
-                <button
-                  key={plan.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedPlanId(plan.id);
-                    setStakeAmount(String(plan.minAmount));
-                  }}
-                  className={`text-left p-4 rounded-xl border transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[var(--sv-accent-soft)] border-[var(--sv-accent-border)]'
-                      : 'bg-[var(--sv-input)] border-[var(--sv-border)] hover:border-[var(--sv-border-strong)]'
-                  }`}
-                >
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--sv-accent-text)]">
-                    {plan.tier}
-                  </div>
-                  <div className="text-sm font-bold text-[var(--sv-text-primary)] mt-1">
-                    {plan.name}
-                  </div>
-                  <div className="text-xl font-bold font-mono-tabular text-emerald-700 dark:text-emerald-400 mt-3">
-                    {plan.dailyYieldPercent.toFixed(2)}%
-                    <span className="text-[11px] font-normal text-[var(--sv-text-muted)]">
-                      {' '}
-                      / day
-                    </span>
-                  </div>
-                  <div className="mt-3 pt-3 border-t border-[var(--sv-border-subtle)] space-y-1 text-[11px] text-[var(--sv-text-muted)]">
-                    <div>Duration: {plan.durationDays} days</div>
-                    <div>
-                      Range: ${plan.minAmount.toLocaleString()} – ${plan.maxAmount.toLocaleString()}
+          {vaultMode === 'usd' ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {STAKING_PLANS.map((plan) => {
+                const active = plan.id === selectedPlan.id;
+                const planEffectiveRate = Number(
+                  (plan.dailyYieldPercent + vipPerks.dailyYieldBoostPercent).toFixed(2)
+                );
+                return (
+                  <button
+                    key={plan.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedPlanId(plan.id);
+                      setStakeAmount(String(plan.minAmount));
+                    }}
+                    className={`text-left p-4 rounded-xl border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[var(--sv-accent-soft)] border-[var(--sv-accent-border)]'
+                        : 'bg-[var(--sv-input)] border-[var(--sv-border)] hover:border-[var(--sv-border-strong)]'
+                    }`}
+                  >
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--sv-accent-text)]">
+                      {plan.tier}
                     </div>
-                    <div className="text-[var(--sv-accent-text)] font-medium">
-                      +{plan.slvAutoCreditPercent}% SLV Bonus
+                    <div className="text-sm font-bold text-[var(--sv-text-primary)] mt-1">
+                      {plan.name}
                     </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                    <div className="text-xl font-bold font-mono-tabular text-emerald-700 dark:text-emerald-400 mt-3">
+                      {planEffectiveRate.toFixed(2)}%
+                      <span className="text-[11px] font-normal text-[var(--sv-text-muted)]">
+                        {' '}
+                        / day
+                      </span>
+                    </div>
+                    {vipPerks.dailyYieldBoostPercent > 0 && (
+                      <div className="text-[10px] font-mono-tabular text-emerald-700 dark:text-emerald-300 mt-0.5">
+                        {plan.dailyYieldPercent.toFixed(2)}% base + {vipPerks.dailyYieldBoostPercent.toFixed(2)}% VIP
+                      </div>
+                    )}
+                    <div className="mt-3 pt-3 border-t border-[var(--sv-border-subtle)] space-y-1 text-[11px] text-[var(--sv-text-muted)]">
+                      <div>Term: Indefinite (Close Anytime)</div>
+                      <div>
+                        Range: ${plan.minAmount.toLocaleString()} – ${plan.maxAmount.toLocaleString()}
+                      </div>
+                      <div className="text-[var(--sv-accent-text)] font-medium">
+                        +{plan.slvAutoCreditPercent}% SLV Bonus
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {SLV_STAKING_PLANS.map((plan) => {
+                  const active = plan.id === selectedSlvPlan.id;
+                  const planDaily = Number(
+                    (plan.dailyYieldPercent + vipPerks.dailyYieldBoostPercent).toFixed(2)
+                  );
+                  const planApy = Number((planDaily * 365).toFixed(1));
+                  return (
+                    <button
+                      key={plan.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedSlvPlanId(plan.id);
+                        setSlvStakeAmount(
+                          String(
+                            state.slvBalance >= plan.minSlv
+                              ? Math.min(state.slvBalance, plan.minSlv)
+                              : plan.minSlv
+                          )
+                        );
+                      }}
+                      className={`text-left p-4 rounded-xl border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[var(--sv-accent-soft)] border-[var(--sv-accent-border)]'
+                          : 'bg-[var(--sv-input)] border-[var(--sv-border)] hover:border-[var(--sv-border-strong)]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--sv-accent-text)]">
+                          {plan.tier}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300">
+                          SLV APY Rewards
+                        </span>
+                      </div>
+                      <div className="text-sm font-bold text-[var(--sv-text-primary)] mt-1">
+                        {plan.name}
+                      </div>
+                      <div className="text-xl font-bold font-mono-tabular text-emerald-700 dark:text-emerald-400 mt-3">
+                        {planApy.toFixed(1)}% APY
+                        <span className="text-[11px] font-normal text-[var(--sv-text-muted)]">
+                          {' '}
+                          ({planDaily.toFixed(2)}% / day)
+                        </span>
+                      </div>
+                      {vipPerks.dailyYieldBoostPercent > 0 && (
+                        <div className="text-[10px] font-mono-tabular text-emerald-700 dark:text-emerald-300 mt-0.5">
+                          {plan.dailyYieldPercent.toFixed(2)}% base + {vipPerks.dailyYieldBoostPercent.toFixed(2)}% VIP boost
+                        </div>
+                      )}
+                      <div className="mt-3 pt-3 border-t border-[var(--sv-border-subtle)] space-y-1 text-[11px] text-[var(--sv-text-muted)]">
+                        <div>Term: Indefinite (Close Anytime)</div>
+                        <div>
+                          Range: {plan.minSlv} – {plan.maxSlv.toLocaleString()} SLV
+                        </div>
+                        <div className="text-[var(--sv-accent-text)] font-medium">
+                          Rewards compound directly into SLV Balance
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="p-3 rounded-lg bg-[var(--sv-input)] border border-[var(--sv-border-subtle)] text-[11px] text-[var(--sv-text-muted)] flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Stake earned SLV tokens from USD vaults to compound additional SLV APY rewards.
+                </span>
+                <span className="font-mono-tabular font-semibold text-[var(--sv-accent-text)]">
+                  Available: {state.slvBalance.toFixed(4)} SLV
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
         <form
           onSubmit={handleSubmit}
           className="xl:col-span-5 bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-5 flex flex-col justify-between space-y-4"
         >
-          <div className="space-y-4">
-            <h2 className="text-sm font-semibold text-[var(--sv-text-primary)]">
-              Allocate to {selectedPlan.name}
-            </h2>
+          {vaultMode === 'usd' ? (
+            <>
+              <div className="space-y-4">
+                <h2 className="text-sm font-semibold text-[var(--sv-text-primary)]">
+                  Allocate to {selectedPlan.name}
+                </h2>
 
-            <div>
-              <label
-                htmlFor="stake-amount-input"
-                className="block text-xs font-medium text-[var(--sv-text-muted)] mb-1.5"
+                <div>
+                  <label
+                    htmlFor="stake-amount-input"
+                    className="block text-xs font-medium text-[var(--sv-text-muted)] mb-1.5"
+                  >
+                    Stake Amount (USD)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="stake-amount-input"
+                      type="number"
+                      min={selectedPlan.minAmount}
+                      max={selectedPlan.maxAmount}
+                      step="1"
+                      value={stakeAmount}
+                      onChange={(e) => setStakeAmount(e.target.value)}
+                      className="w-full bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg px-3.5 py-2.5 text-sm font-mono-tabular text-[var(--sv-text-primary)] outline-hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStakeAmount(
+                          String(Math.min(state.activationWallet, selectedPlan.maxAmount))
+                        )
+                      }
+                      className="px-3 py-2.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-accent-text)] whitespace-nowrap cursor-pointer"
+                    >
+                      Max
+                    </button>
+                  </div>
+                  {parsedAmount > state.activationWallet && (
+                    <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400 flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      Insufficient Activation Wallet balance. Deposit funds first.
+                    </p>
+                  )}
+                </div>
+
+                <div className="bg-[var(--sv-input)] border border-[var(--sv-border)] rounded-lg p-3.5 space-y-2 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-[var(--sv-text-muted)]">
+                      Est. Daily Return ({effectiveDailyRate.toFixed(2)}%)
+                    </span>
+                    <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">
+                      +{formatUsd(dailyProfit)} / day
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--sv-text-muted)]">SLV Auto-Credit (0.02%)</span>
+                    <span className="font-mono-tabular font-semibold text-[var(--sv-accent-text)]">
+                      +{slvAutoCredit.toFixed(4)} SLV
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--sv-text-muted)]">Vault Duration</span>
+                    <span className="font-mono-tabular text-[var(--sv-text-secondary)]">
+                      Indefinite (Close Anytime)
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={!canStake}
+                className="w-full py-2.5 px-4 rounded-lg bg-[var(--sv-accent)] hover:bg-[var(--sv-accent-hover)] disabled:opacity-40 disabled:cursor-not-allowed text-[var(--sv-accent-ink)] text-xs font-bold transition-colors cursor-pointer"
               >
-                Stake Amount (USD)
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  id="stake-amount-input"
-                  type="number"
-                  min={selectedPlan.minAmount}
-                  max={selectedPlan.maxAmount}
-                  step="1"
-                  value={stakeAmount}
-                  onChange={(e) => setStakeAmount(e.target.value)}
-                  className="w-full bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg px-3.5 py-2.5 text-sm font-mono-tabular text-[var(--sv-text-primary)] outline-hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    setStakeAmount(
-                      String(Math.min(state.activationWallet, selectedPlan.maxAmount))
-                    )
-                  }
-                  className="px-3 py-2.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-accent-text)] whitespace-nowrap cursor-pointer"
-                >
-                  Max
-                </button>
-              </div>
-              {parsedAmount > state.activationWallet && (
-                <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400 flex items-center gap-1">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                  Insufficient Activation Wallet balance. Deposit funds first.
-                </p>
-              )}
-            </div>
+                Confirm Stake Allocation
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-[var(--sv-text-primary)]">
+                    Stake to {selectedSlvPlan.name}
+                  </h2>
+                </div>
 
-            <div className="bg-[var(--sv-input)] border border-[var(--sv-border)] rounded-lg p-3.5 space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-[var(--sv-text-muted)]">Est. Daily Return</span>
-                <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">
-                  +{formatUsd(dailyProfit)} / day
-                </span>
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label
+                      htmlFor="slv-stake-amount-input"
+                      className="block text-xs font-medium text-[var(--sv-text-muted)]"
+                    >
+                      Stake Amount (SLV)
+                    </label>
+                    <span className="text-[11px] font-mono-tabular text-[var(--sv-accent-text)]">
+                      Balance: {state.slvBalance.toFixed(4)} SLV
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      id="slv-stake-amount-input"
+                      type="number"
+                      min={selectedSlvPlan.minSlv}
+                      max={selectedSlvPlan.maxSlv}
+                      step="0.0001"
+                      value={slvStakeAmount}
+                      onChange={(e) => setSlvStakeAmount(e.target.value)}
+                      className="w-full bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg px-3.5 py-2.5 text-sm font-mono-tabular text-[var(--sv-text-primary)] outline-hidden"
+                    />
+                    {[0.25, 0.5, 1].map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => {
+                          const target = Math.min(
+                            state.slvBalance * pct,
+                            selectedSlvPlan.maxSlv
+                          );
+                          setSlvStakeAmount(target.toFixed(4));
+                        }}
+                        className="px-2.5 py-2.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] border border-[var(--sv-border)] text-[11px] font-semibold text-[var(--sv-accent-text)] whitespace-nowrap cursor-pointer"
+                      >
+                        {pct === 1 ? 'Max' : `${pct * 100}%`}
+                      </button>
+                    ))}
+                  </div>
+                  {parsedSlvAmount > state.slvBalance && (
+                    <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400 flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      Insufficient SLV balance. Earn SLV auto-credits via USD vaults first.
+                    </p>
+                  )}
+                  {parsedSlvAmount > 0 && parsedSlvAmount < selectedSlvPlan.minSlv && (
+                    <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400 flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      Minimum allocation for this SLV vault is {selectedSlvPlan.minSlv} SLV.
+                    </p>
+                  )}
+                </div>
+
+                <div className="bg-[var(--sv-input)] border border-[var(--sv-border)] rounded-lg p-3.5 space-y-2 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-[var(--sv-text-muted)]">Effective Yield APY</span>
+                    <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">
+                      {effectiveSlvApy.toFixed(1)}% APY ({effectiveSlvDailyRate.toFixed(2)}%/day)
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--sv-text-muted)]">Est. Daily SLV Reward</span>
+                    <span className="font-mono-tabular font-semibold text-[var(--sv-accent-text)]">
+                      +{dailySlvReward.toFixed(4)} SLV / day
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--sv-text-muted)]">
+                      Est. {selectedSlvPlan.durationDays}d Term Reward
+                    </span>
+                    <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">
+                      +{termSlvReward.toFixed(4)} SLV (
+                      {formatUsd(termSlvReward * vipPerks.effectiveSlvRateUsd)})
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--sv-text-muted)]">Vault Duration</span>
+                    <span className="font-mono-tabular text-[var(--sv-text-secondary)]">
+                      Indefinite (Close Anytime)
+                    </span>
+                  </div>
+                </div>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[var(--sv-text-muted)]">SLV Auto-Credit (0.02%)</span>
-                <span className="font-mono-tabular font-semibold text-[var(--sv-accent-text)]">
-                  +{slvAutoCredit.toFixed(4)} SLV
-                </span>
+
+              <button
+                type="submit"
+                disabled={!canStakeSlv}
+                className="w-full py-2.5 px-4 rounded-lg bg-[var(--sv-accent)] hover:bg-[var(--sv-accent-hover)] disabled:opacity-40 disabled:cursor-not-allowed text-[var(--sv-accent-ink)] text-xs font-bold transition-colors cursor-pointer"
+              >
+                Confirm SLV Vault Stake
+              </button>
+            </>
+          )}
+        </form>
+      </div>
+
+      {/* Dedicated SLV Token Staking Volume & APY Yield Distribution */}
+      <SlvStakingBreakdownChart
+        state={state}
+        onSelectSlvVault={() => {
+          setVaultMode('slv');
+          vaultSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }}
+      />
+
+      {/* Scheduled Background Simulation Engine */}
+      <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Clock className="w-4 h-4 text-[var(--sv-accent-text)]" />
+              <h3 className="text-sm font-semibold text-[var(--sv-text-primary)]">
+                Scheduled Bulk Daily Yield Simulation
+              </h3>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-500/15 border border-sky-500/30 text-sky-700 dark:text-sky-300">
+                {isAdmin ? 'All Active Member Vaults' : 'Your Active Vaults'}
+              </span>
+            </div>
+            <p className="text-xs text-[var(--sv-text-muted)]">
+              {isAdmin
+                ? 'Calculate and credit daily profit accruals in bulk across all active member staking vaults and ledgers.'
+                : 'Calculate and credit daily profit accruals across all of your active running vaults on demand or on an interval.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Simulation schedule interval"
+              value={scheduleIntervalSec}
+              disabled={scheduleEnabled}
+              onChange={(e) => setScheduleIntervalSec(Number(e.target.value))}
+              className="bg-[var(--sv-input)] border border-[var(--sv-border)] rounded-lg px-2.5 py-2 text-xs font-mono-tabular text-[var(--sv-text-primary)] disabled:opacity-50 outline-hidden"
+            >
+              <option value={15}>Every 15s</option>
+              <option value={30}>Every 30s</option>
+              <option value={60}>Every 60s</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setScheduleEnabled((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                scheduleEnabled
+                  ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/30 text-amber-800 dark:text-amber-300'
+                  : 'bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] border-[var(--sv-border)] text-[var(--sv-text-primary)]'
+              }`}
+            >
+              {scheduleEnabled ? (
+                <>
+                  <Square className="w-3.5 h-3.5" />
+                  <span className="font-mono-tabular">Pause Schedule ({secondsLeft}s)</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-3.5 h-3.5 text-[var(--sv-accent-text)]" />
+                  <span>Start Background Schedule</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={bulkRunning || (!isAdmin && state.activeStakes.length === 0)}
+              onClick={() => void executeBulkSimulation()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--sv-accent)] hover:bg-[var(--sv-accent-hover)] disabled:opacity-45 disabled:cursor-not-allowed text-[var(--sv-accent-ink)] text-xs font-bold transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${bulkRunning ? 'animate-spin' : ''}`} />
+              <span>{bulkRunning ? 'Accruing Vaults...' : 'Run Bulk Accrual Now'}</span>
+            </button>
+          </div>
+        </div>
+
+        {bulkRunError && (
+          <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-700 dark:text-red-300 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{bulkRunError}</span>
+          </div>
+        )}
+
+        {lastBulkRun && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-[var(--sv-border-subtle)] text-xs">
+            <div className="bg-[var(--sv-input)] border border-[var(--sv-border)] rounded-lg p-3">
+              <div className="text-[10px] uppercase tracking-wider text-[var(--sv-text-muted)]">
+                Last Run
               </div>
-              <div className="flex justify-between">
-                <span className="text-[var(--sv-text-muted)]">Term Lock</span>
-                <span className="font-mono-tabular text-[var(--sv-text-secondary)]">
-                  {selectedPlan.durationDays} Days
-                </span>
+              <div className="font-mono-tabular font-semibold text-[var(--sv-text-primary)] mt-1">
+                {lastBulkRun.ranAt}
+              </div>
+            </div>
+            <div className="bg-[var(--sv-input)] border border-[var(--sv-border)] rounded-lg p-3">
+              <div className="text-[10px] uppercase tracking-wider text-[var(--sv-text-muted)]">
+                Members Credited
+              </div>
+              <div className="font-mono-tabular font-semibold text-[var(--sv-text-primary)] mt-1">
+                {lastBulkRun.membersCredited} / {lastBulkRun.membersScanned}
+              </div>
+            </div>
+            <div className="bg-[var(--sv-input)] border border-[var(--sv-border)] rounded-lg p-3">
+              <div className="text-[10px] uppercase tracking-wider text-[var(--sv-text-muted)]">
+                Vaults Accrued
+              </div>
+              <div className="font-mono-tabular font-semibold text-sky-700 dark:text-sky-400 mt-1">
+                {lastBulkRun.vaultsProcessed}
+              </div>
+            </div>
+            <div className="bg-[var(--sv-input)] border border-[var(--sv-border)] rounded-lg p-3">
+              <div className="text-[10px] uppercase tracking-wider text-[var(--sv-text-muted)]">
+                Total Yield Credited
+              </div>
+              <div className="font-mono-tabular font-bold text-emerald-700 dark:text-emerald-400 mt-1">
+                +{formatUsd(lastBulkRun.totalYieldCredited)}
+                {(lastBulkRun.totalSlvYieldCredited || 0) > 0 && (
+                  <span className="block text-[11px] font-semibold text-[var(--sv-accent-text)]">
+                    +{(lastBulkRun.totalSlvYieldCredited || 0).toFixed(4)} SLV
+                  </span>
+                )}
               </div>
             </div>
           </div>
-
-          <button
-            type="submit"
-            disabled={!canStake}
-            className="w-full py-2.5 px-4 rounded-lg bg-[var(--sv-accent)] hover:bg-[var(--sv-accent-hover)] disabled:opacity-40 disabled:cursor-not-allowed text-[var(--sv-accent-ink)] text-xs font-bold transition-colors cursor-pointer"
-          >
-            Confirm Stake Allocation
-          </button>
-        </form>
+        )}
       </div>
 
       {/* Active Stakes Table */}
@@ -311,8 +816,11 @@ export const StakingView: React.FC<StakingViewProps> = ({
                 <th className="px-5 py-2.5 text-[11px] font-semibold tracking-wider text-[var(--sv-table-col)] uppercase">
                   SLV CREDITED
                 </th>
-                <th className="px-5 py-2.5 text-[11px] font-semibold tracking-wider text-[var(--sv-table-col)] uppercase text-right">
+                <th className="px-5 py-2.5 text-[11px] font-semibold tracking-wider text-[var(--sv-table-col)] uppercase">
                   STARTED
+                </th>
+                <th className="px-5 py-2.5 text-[11px] font-semibold tracking-wider text-[var(--sv-table-col)] uppercase text-right">
+                  ACTION
                 </th>
               </tr>
             </thead>
@@ -320,38 +828,97 @@ export const StakingView: React.FC<StakingViewProps> = ({
               {state.activeStakes.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={7}
                     className="px-5 py-10 text-center text-xs text-[var(--sv-text-muted)]"
                   >
-                    No active stakes yet. Deposit to your Activation Wallet and select a vault above.
+                    No active stakes yet. Allocate USD from your Activation Wallet or stake earned SLV tokens above.
                   </td>
                 </tr>
               ) : (
-                state.activeStakes.map((stake) => (
-                  <tr
-                    key={stake.id}
-                    className="border-b border-[var(--sv-border-subtle)] last:border-b-0"
-                  >
-                    <td className="px-5 py-3 text-xs font-medium text-[var(--sv-text-primary)] whitespace-nowrap">
-                      {stake.planName}
-                    </td>
-                    <td className="px-5 py-3 text-xs font-mono-tabular text-[var(--sv-text-secondary)] whitespace-nowrap">
-                      {formatUsd(stake.principal)}
-                    </td>
-                    <td className="px-5 py-3 text-xs font-mono-tabular text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                      {stake.dailyRate.toFixed(2)}%
-                    </td>
-                    <td className="px-5 py-3 text-xs font-mono-tabular text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                      +{formatUsd(stake.accruedProfit)}
-                    </td>
-                    <td className="px-5 py-3 text-xs font-mono-tabular text-[var(--sv-accent-text)] whitespace-nowrap">
-                      +{stake.slvCredited.toFixed(4)} SLV
-                    </td>
-                    <td className="px-5 py-3 text-xs font-mono-tabular text-[var(--sv-text-muted)] text-right whitespace-nowrap">
-                      {stake.startDate}
-                    </td>
-                  </tr>
-                ))
+                state.activeStakes.map((stake) => {
+                  const isSlv = isSlvStakePlan(stake.planName);
+                  const isClosed = stake.status === 'Completed';
+                  const confirming = confirmCloseId === stake.id;
+                  const closing = closingStakeId === stake.id;
+                  return (
+                    <tr
+                      key={stake.id}
+                      className="border-b border-[var(--sv-border-subtle)] last:border-b-0"
+                    >
+                      <td className="px-5 py-3 text-xs font-medium text-[var(--sv-text-primary)] whitespace-nowrap">
+                        <div className="flex items-center gap-2">
+                          <span>{stake.planName}</span>
+                          {isSlv && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--sv-accent-soft)] border border-[var(--sv-accent-border)] text-[var(--sv-accent-text)]">
+                              SLV APY
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-5 py-3 text-xs font-mono-tabular text-[var(--sv-text-secondary)] whitespace-nowrap">
+                        {isSlv ? `${stake.principal.toFixed(4)} SLV` : formatUsd(stake.principal)}
+                      </td>
+                      <td className="px-5 py-3 text-xs font-mono-tabular text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                        {stake.dailyRate.toFixed(2)}%
+                        {isSlv ? ` (${(stake.dailyRate * 365).toFixed(1)}% APY)` : ''}
+                      </td>
+                      <td className="px-5 py-3 text-xs font-mono-tabular text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                        {isSlv
+                          ? `+${stake.accruedProfit.toFixed(4)} SLV`
+                          : `+${formatUsd(stake.accruedProfit)}`}
+                      </td>
+                      <td className="px-5 py-3 text-xs font-mono-tabular text-[var(--sv-accent-text)] whitespace-nowrap">
+                        {isSlv ? 'Compounds SLV' : `+${stake.slvCredited.toFixed(4)} SLV`}
+                      </td>
+                      <td className="px-5 py-3 text-xs font-mono-tabular text-[var(--sv-text-muted)] whitespace-nowrap">
+                        {stake.startDate}
+                      </td>
+                      <td className="px-5 py-3 text-xs text-right whitespace-nowrap">
+                        {isClosed ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[var(--sv-input)] border border-[var(--sv-border)] text-[var(--sv-text-muted)]">
+                            Closed · Returned
+                          </span>
+                        ) : confirming ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={closing || Boolean(state.isFrozen)}
+                              onClick={async () => {
+                                setClosingStakeId(stake.id);
+                                try {
+                                  await onCloseStake(stake);
+                                  setConfirmCloseId(null);
+                                } finally {
+                                  setClosingStakeId(null);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white text-[10px] font-bold cursor-pointer"
+                            >
+                              {closing ? 'Closing...' : 'Confirm Close'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmCloseId(null)}
+                              className="px-2 py-1 rounded-md bg-[var(--sv-input)] border border-[var(--sv-border)] text-[10px] text-[var(--sv-text-muted)] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={Boolean(state.isFrozen)}
+                            onClick={() => setConfirmCloseId(stake.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-40 border border-[var(--sv-border)] text-[11px] font-semibold text-[var(--sv-text-primary)] cursor-pointer"
+                          >
+                            <LogOut className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                            <span>Close Vault</span>
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -548,12 +1115,21 @@ export const DepositView: React.FC<DepositViewProps> = ({
 /* -------------------------------------------------------------------------- */
 interface WithdrawalsViewProps {
   state: MemberState;
-  onRequestWithdrawal: (amount: number, network: string, address: string) => void;
+  hasWithdrawalPin: boolean;
+  twoFactorEnabled: boolean;
+  onRequestWithdrawal: (
+    amount: number,
+    network: string,
+    address: string,
+    verification: WithdrawalVerificationInput
+  ) => Promise<boolean>;
   onNavigate: (section: NavSectionId) => void;
 }
 
 export const WithdrawalsView: React.FC<WithdrawalsViewProps> = ({
   state,
+  hasWithdrawalPin,
+  twoFactorEnabled,
   onRequestWithdrawal,
   onNavigate,
 }) => {
@@ -564,57 +1140,92 @@ export const WithdrawalsView: React.FC<WithdrawalsViewProps> = ({
   const [network, setNetwork] = useState<string>(
     state.walletAddresses[0]?.network || 'USDT (TRC-20)'
   );
+  const [pin, setPin] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const parsedAmount = parseFloat(amount) || 0;
-  const fee = parsedAmount * 0.02;
+  const vipPerks = getEffectiveVipPerks(state.totalStaked);
+  const fee = parsedAmount * (vipPerks.withdrawalFeePercent / 100);
   const netReceive = Math.max(0, parsedAmount - fee);
-  const matchedLaw = JURISDICTION_LAWS.find(
-    (j) => j.country.toLowerCase() === state.profile.country.trim().toLowerCase()
-  );
-  const isRestrictedJurisdiction = matchedLaw?.status === 'Restricted';
   const kycApproved = state.kycStatus === 'Approved';
-  const complianceReady = kycApproved && !isRestrictedJurisdiction;
+  const complianceReady = kycApproved && !state.isFrozen;
+  const securityReady =
+    (!hasWithdrawalPin || /^\d{6}$/.test(pin)) &&
+    (!twoFactorEnabled || /^\d{6}$/.test(totpCode));
   const canWithdraw =
     complianceReady &&
+    securityReady &&
+    !submitting &&
     parsedAmount >= 10 &&
     parsedAmount <= state.incomeWallet &&
     customAddress.trim().length >= 8;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canWithdraw) return;
-    onRequestWithdrawal(parsedAmount, network, customAddress.trim());
-    setAmount('10');
+    setSubmitting(true);
+    try {
+      const ok = await onRequestWithdrawal(parsedAmount, network, customAddress.trim(), {
+        pin: hasWithdrawalPin ? pin : undefined,
+        totpCode: twoFactorEnabled ? totpCode : undefined,
+      });
+      if (ok) {
+        setAmount('10');
+        setPin('');
+        setTotpCode('');
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className="space-y-4">
-      {!complianceReady && (
+      {!kycApproved && (
         <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-300">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <div>
               <div className="font-bold">
-                {isRestrictedJurisdiction
-                  ? `Withdrawals Blocked — Restricted Jurisdiction (${matchedLaw?.country})`
-                  : `Withdrawals Locked — KYC Status: ${state.kycStatus}`}
+                Withdrawals Locked — KYC Status: {state.kycStatus}
               </div>
               <p className="mt-0.5 opacity-90">
-                {isRestrictedJurisdiction
-                  ? 'Payouts are blocked under your selected jurisdiction regulations.'
-                  : 'All withdrawals require Admin-approved KYC verification before submission.'}
+                All withdrawals require Admin-approved KYC verification before submission.
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => onNavigate(isRestrictedJurisdiction ? 'jurisdictions' : 'kyc')}
+            onClick={() => onNavigate('kyc')}
             className="px-3.5 py-2 rounded-lg bg-[var(--sv-accent)] hover:bg-[var(--sv-accent-hover)] text-[var(--sv-accent-ink)] text-xs font-bold whitespace-nowrap cursor-pointer"
           >
-            {isRestrictedJurisdiction ? 'Review Jurisdiction Laws' : 'Verify KYC Now'}
+            Verify KYC Now
           </button>
         </div>
       )}
+
+      {!hasWithdrawalPin && !twoFactorEnabled && (
+        <div className="bg-sky-500/10 border border-sky-500/30 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs text-sky-800 dark:text-sky-200">
+            <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-sky-600 dark:text-sky-400" />
+            <div>
+              <div className="font-bold">Add Authenticator 2FA or 6-Digit Withdrawal PIN</div>
+              <p className="mt-0.5 opacity-90">
+                Harden your payouts with QR-based TOTP 2FA or a Withdrawal PIN in Security Settings.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('security')}
+            className="px-3.5 py-2 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] border border-[var(--sv-border)] text-xs font-bold text-[var(--sv-text-primary)] whitespace-nowrap cursor-pointer"
+          >
+            Open Security Settings
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
         <form
           onSubmit={handleSubmit}
@@ -695,9 +1306,57 @@ export const WithdrawalsView: React.FC<WithdrawalsViewProps> = ({
             </div>
           </div>
 
+          {(hasWithdrawalPin || twoFactorEnabled) && (
+            <div className="p-3.5 rounded-lg bg-[var(--sv-input)] border border-[var(--sv-accent-border)] space-y-3">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--sv-accent-text)]">
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Security Authorization Required</span>
+              </div>
+
+              {hasWithdrawalPin && (
+                <div>
+                  <label htmlFor="wd-pin" className="block text-[11px] text-[var(--sv-text-muted)] mb-1">
+                    6-Digit Withdrawal PIN
+                  </label>
+                  <input
+                    id="wd-pin"
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="••••••"
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="w-full bg-[var(--sv-surface)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg px-3 py-2 text-xs font-mono-tabular tracking-widest text-[var(--sv-text-primary)] outline-hidden"
+                  />
+                </div>
+              )}
+
+              {twoFactorEnabled && (
+                <div>
+                  <label htmlFor="wd-totp" className="block text-[11px] text-[var(--sv-text-muted)] mb-1">
+                    Authenticator 6-Digit Code (TOTP)
+                  </label>
+                  <input
+                    id="wd-totp"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="Enter 6-digit authenticator code"
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="w-full bg-[var(--sv-surface)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg px-3 py-2 text-xs font-mono-tabular tracking-widest text-[var(--sv-text-primary)] outline-hidden"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="bg-[var(--sv-input)] border border-[var(--sv-border)] rounded-lg p-3.5 space-y-1.5 text-xs">
             <div className="flex justify-between">
-              <span className="text-[var(--sv-text-muted)]">Network Fee (2%)</span>
+              <span className="text-[var(--sv-text-muted)]">
+                Network Fee ({vipPerks.withdrawalFeePercent.toFixed(2)}%
+                {vipPerks.tierId !== 'standard' ? ` · ${vipPerks.tierLabel} VIP` : ''})
+              </span>
               <span className="font-mono-tabular text-[var(--sv-text-secondary)]">
                 {formatUsd(fee)}
               </span>
@@ -715,7 +1374,7 @@ export const WithdrawalsView: React.FC<WithdrawalsViewProps> = ({
             disabled={!canWithdraw}
             className="w-full py-2.5 px-4 rounded-lg bg-[var(--sv-accent)] hover:bg-[var(--sv-accent-hover)] disabled:opacity-40 disabled:cursor-not-allowed text-[var(--sv-accent-ink)] text-xs font-bold transition-colors cursor-pointer"
           >
-            Submit Withdrawal Request
+            {submitting ? 'Verifying & Submitting...' : 'Submit Withdrawal Request'}
           </button>
         </form>
 
@@ -810,127 +1469,299 @@ export const WithdrawalsView: React.FC<WithdrawalsViewProps> = ({
 interface TransferViewProps {
   incomeWallet: number;
   activationWallet: number;
+  slvBalance: number;
+  totalStaked: number;
   onInternalTransfer: (amount: number, mode: 'to-activation' | 'p2p', recipientId?: string) => void;
+  onSwapSlv: (slvAmount: number) => void;
 }
 
 export const TransferView: React.FC<TransferViewProps> = ({
   incomeWallet,
   activationWallet,
+  slvBalance,
+  totalStaked,
   onInternalTransfer,
+  onSwapSlv,
 }) => {
-  const [mode, setMode] = useState<'to-activation' | 'p2p'>('to-activation');
+  const [mode, setMode] = useState<'to-activation' | 'p2p' | 'slv-swap'>('to-activation');
   const [amount, setAmount] = useState('50');
+  const [slvAmount, setSlvAmount] = useState(() =>
+    slvBalance > 0 ? Math.min(slvBalance, 1).toFixed(4) : '0.1000'
+  );
   const [recipientId, setRecipientId] = useState('');
 
+  const vipPerks = getEffectiveVipPerks(totalStaked);
   const parsedAmount = parseFloat(amount) || 0;
+  const parsedSlv = parseFloat(slvAmount) || 0;
+  const baseUsdOut = parsedSlv * BASE_SLV_USD_RATE;
+  const totalUsdOut = Number((parsedSlv * vipPerks.effectiveSlvRateUsd).toFixed(2));
+  const vipBonusUsd = Number(Math.max(0, totalUsdOut - baseUsdOut).toFixed(2));
+
   const maxSource = mode === 'to-activation' ? incomeWallet : activationWallet;
   const canTransfer =
-    parsedAmount > 0 &&
-    parsedAmount <= maxSource &&
-    (mode === 'to-activation' || recipientId.trim().length >= 4);
+    mode === 'slv-swap'
+      ? parsedSlv >= 0.01 && parsedSlv <= slvBalance + 0.000001 && totalUsdOut > 0
+      : parsedAmount > 0 &&
+        parsedAmount <= maxSource &&
+        (mode === 'to-activation' || recipientId.trim().length >= 4);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canTransfer) return;
+    if (mode === 'slv-swap') {
+      const clampedSlv = Math.min(slvBalance, Number(parsedSlv.toFixed(4)));
+      onSwapSlv(clampedSlv);
+      setSlvAmount('0.1000');
+      return;
+    }
     onInternalTransfer(parsedAmount, mode, recipientId.trim().toUpperCase());
     setRecipientId('');
   };
 
   return (
-    <div className="max-w-2xl bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-5 space-y-5">
-      <div className="flex items-center gap-2">
-        <ArrowLeftRight className="w-4 h-4 text-[var(--sv-accent-text)]" />
-        <h2 className="text-sm font-semibold text-[var(--sv-text-primary)]">Wallet Transfer</h2>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <button
-          type="button"
-          onClick={() => setMode('to-activation')}
-          className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
-            mode === 'to-activation'
-              ? 'bg-[var(--sv-accent-soft)] border-[var(--sv-accent-border)]'
-              : 'bg-[var(--sv-input)] border-[var(--sv-border)]'
-          }`}
-        >
-          <div className="text-xs font-semibold text-[var(--sv-text-primary)]">
-            Income → Activation Wallet
+    <div className="space-y-4 max-w-3xl">
+      <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-5 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ArrowLeftRight className="w-4 h-4 text-[var(--sv-accent-text)]" />
+            <h2 className="text-sm font-semibold text-[var(--sv-text-primary)]">
+              Wallet Transfer &amp; SLV Swap
+            </h2>
           </div>
-          <div className="text-[11px] text-[var(--sv-text-muted)] mt-1">
-            Available Income:{' '}
-            <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">
-              {formatUsd(incomeWallet)}
-            </span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setMode('p2p')}
-          className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
-            mode === 'p2p'
-              ? 'bg-[var(--sv-accent-soft)] border-[var(--sv-accent-border)]'
-              : 'bg-[var(--sv-input)] border-[var(--sv-border)]'
-          }`}
-        >
-          <div className="text-xs font-semibold text-[var(--sv-text-primary)]">
-            Member-to-Member P2P
-          </div>
-          <div className="text-[11px] text-[var(--sv-text-muted)] mt-1">
-            Activation Balance:{' '}
-            <span className="font-mono-tabular font-semibold text-sky-700 dark:text-sky-400">
-              {formatUsd(activationWallet)}
-            </span>
-          </div>
-        </button>
-      </div>
-
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {mode === 'p2p' && (
-          <div>
-            <label
-              htmlFor="p2p-member"
-              className="block text-xs text-[var(--sv-text-muted)] mb-1.5"
-            >
-              Recipient Member ID
-            </label>
-            <input
-              id="p2p-member"
-              type="text"
-              placeholder="e.g. SV92K4"
-              value={recipientId}
-              onChange={(e) => setRecipientId(e.target.value)}
-              className="w-full bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg px-3.5 py-2.5 text-sm font-mono-tabular text-[var(--sv-text-primary)] uppercase outline-hidden"
-            />
-          </div>
-        )}
-
-        <div>
-          <label
-            htmlFor="transfer-amount"
-            className="block text-xs text-[var(--sv-text-muted)] mb-1.5"
-          >
-            Transfer Amount (USD)
-          </label>
-          <input
-            id="transfer-amount"
-            type="number"
-            min="1"
-            step="0.01"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className="w-full bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg px-3.5 py-2.5 text-sm font-mono-tabular text-[var(--sv-text-primary)] outline-hidden"
-          />
+          <VipMilestoneBadge totalStaked={totalStaked} size="xs" />
         </div>
 
-        <button
-          type="submit"
-          disabled={!canTransfer}
-          className="px-5 py-2.5 rounded-lg bg-[var(--sv-accent)] hover:bg-[var(--sv-accent-hover)] disabled:opacity-40 text-[var(--sv-accent-ink)] text-xs font-bold transition-colors cursor-pointer"
-        >
-          Execute Zero-Fee Transfer
-        </button>
-      </form>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <button
+            type="button"
+            onClick={() => setMode('to-activation')}
+            className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
+              mode === 'to-activation'
+                ? 'bg-[var(--sv-accent-soft)] border-[var(--sv-accent-border)]'
+                : 'bg-[var(--sv-input)] border-[var(--sv-border)]'
+            }`}
+          >
+            <div className="text-xs font-semibold text-[var(--sv-text-primary)]">
+              Income → Activation
+            </div>
+            <div className="text-[11px] text-[var(--sv-text-muted)] mt-1">
+              Income:{' '}
+              <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">
+                {formatUsd(incomeWallet)}
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMode('p2p')}
+            className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
+              mode === 'p2p'
+                ? 'bg-[var(--sv-accent-soft)] border-[var(--sv-accent-border)]'
+                : 'bg-[var(--sv-input)] border-[var(--sv-border)]'
+            }`}
+          >
+            <div className="text-xs font-semibold text-[var(--sv-text-primary)]">
+              Member-to-Member P2P
+            </div>
+            <div className="text-[11px] text-[var(--sv-text-muted)] mt-1">
+              Activation:{' '}
+              <span className="font-mono-tabular font-semibold text-sky-700 dark:text-sky-400">
+                {formatUsd(activationWallet)}
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMode('slv-swap')}
+            className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
+              mode === 'slv-swap'
+                ? 'bg-[var(--sv-accent-soft)] border-[var(--sv-accent-border)]'
+                : 'bg-[var(--sv-input)] border-[var(--sv-border)]'
+            }`}
+          >
+            <div className="text-xs font-semibold text-[var(--sv-text-primary)]">
+              Swap SLV → Activation USD
+            </div>
+            <div className="text-[11px] text-[var(--sv-text-muted)] mt-1">
+              SLV:{' '}
+              <span className="font-mono-tabular font-semibold text-[var(--sv-accent-text)]">
+                {slvBalance.toFixed(4)} SLV
+              </span>
+            </div>
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {mode === 'slv-swap' ? (
+            <>
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="slv-swap-amount"
+                    className="text-xs text-[var(--sv-text-muted)]"
+                  >
+                    SLV Amount to Swap (Min 0.0100 SLV)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    {[
+                      { label: '25%', mult: 0.25 },
+                      { label: '50%', mult: 0.5 },
+                      { label: 'Max', mult: 1 },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        disabled={slvBalance <= 0}
+                        onClick={() =>
+                          setSlvAmount((slvBalance * preset.mult).toFixed(4))
+                        }
+                        className="px-2 py-0.5 rounded bg-[var(--sv-surface-elevated)] border border-[var(--sv-border)] text-[10px] font-semibold text-[var(--sv-accent-text)] disabled:opacity-40 cursor-pointer"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <input
+                  id="slv-swap-amount"
+                  type="number"
+                  min="0.01"
+                  step="0.0001"
+                  value={slvAmount}
+                  onChange={(e) => setSlvAmount(e.target.value)}
+                  className="w-full bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg px-3.5 py-2.5 text-sm font-mono-tabular text-[var(--sv-text-primary)] outline-hidden"
+                />
+              </div>
+
+              <div className="bg-[var(--sv-input)] border border-[var(--sv-border)] rounded-lg p-3.5 space-y-2 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-[var(--sv-text-muted)]">
+                    Base Exchange Rate
+                  </span>
+                  <span className="font-mono-tabular text-[var(--sv-text-secondary)]">
+                    1 SLV = ${BASE_SLV_USD_RATE.toFixed(2)} USD
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[var(--sv-text-muted)]">
+                    {vipPerks.tierLabel} VIP Swap Bonus (+{vipPerks.slvSwapBonusPercent}%)
+                  </span>
+                  <span className="font-mono-tabular text-[var(--sv-accent-text)]">
+                    +{formatUsd(vipBonusUsd)}
+                  </span>
+                </div>
+                <div className="flex justify-between pt-2 border-t border-[var(--sv-border-subtle)] font-semibold">
+                  <span className="text-[var(--sv-text-primary)]">
+                    Credited to Activation Wallet
+                  </span>
+                  <span className="font-mono-tabular text-emerald-700 dark:text-emerald-400">
+                    +{formatUsd(totalUsdOut)}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={!canTransfer}
+                className="px-5 py-2.5 rounded-lg bg-[var(--sv-accent)] hover:bg-[var(--sv-accent-hover)] disabled:opacity-40 text-[var(--sv-accent-ink)] text-xs font-bold transition-colors cursor-pointer"
+              >
+                Convert SLV to Activation USD
+              </button>
+            </>
+          ) : (
+            <>
+              {mode === 'p2p' && (
+                <div>
+                  <label
+                    htmlFor="p2p-member"
+                    className="block text-xs text-[var(--sv-text-muted)] mb-1.5"
+                  >
+                    Recipient Member ID
+                  </label>
+                  <input
+                    id="p2p-member"
+                    type="text"
+                    placeholder="e.g. SV92K4"
+                    value={recipientId}
+                    onChange={(e) => setRecipientId(e.target.value)}
+                    className="w-full bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg px-3.5 py-2.5 text-sm font-mono-tabular text-[var(--sv-text-primary)] uppercase outline-hidden"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="transfer-amount"
+                  className="block text-xs text-[var(--sv-text-muted)] mb-1.5"
+                >
+                  Transfer Amount (USD)
+                </label>
+                <input
+                  id="transfer-amount"
+                  type="number"
+                  min="1"
+                  step="0.01"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  className="w-full bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg px-3.5 py-2.5 text-sm font-mono-tabular text-[var(--sv-text-primary)] outline-hidden"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={!canTransfer}
+                className="px-5 py-2.5 rounded-lg bg-[var(--sv-accent)] hover:bg-[var(--sv-accent-hover)] disabled:opacity-40 text-[var(--sv-accent-ink)] text-xs font-bold transition-colors cursor-pointer"
+              >
+                Execute Zero-Fee Transfer
+              </button>
+            </>
+          )}
+        </form>
+      </div>
+
+      {/* VIP Tier Perks & Swap Rate Schedule */}
+      <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--sv-text-muted)]">
+            VIP Milestone Tier Perks
+          </h3>
+          <span className="text-[11px] font-mono-tabular text-[var(--sv-accent-text)]">
+            Your Volume: {formatUsd(totalStaked)}
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {VIP_MILESTONES.map((tier) => {
+            const unlocked = totalStaked >= tier.minVolume;
+            return (
+              <div
+                key={tier.id}
+                className={`rounded-xl border p-3 space-y-1.5 ${
+                  unlocked
+                    ? 'bg-[var(--sv-accent-soft)] border-[var(--sv-accent-border)]'
+                    : 'bg-[var(--sv-input)] border-[var(--sv-border)] opacity-80'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-[var(--sv-text-primary)]">
+                    {tier.label}
+                  </span>
+                  <span className="text-[10px] font-mono-tabular text-[var(--sv-text-muted)]">
+                    ${tier.minVolume.toLocaleString()}+
+                  </span>
+                </div>
+                <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono-tabular">
+                  +{tier.dailyYieldBoostPercent.toFixed(2)}% daily yield
+                </div>
+                <div className="text-[11px] text-[var(--sv-text-secondary)] font-mono-tabular">
+                  {tier.withdrawalFeePercent.toFixed(2)}% wd fee · +{tier.slvSwapBonusPercent}% SLV
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 };
@@ -980,6 +1811,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({ state }) => 
     'Deposit',
     'Staking',
     'Payout',
+    'SLV Credit',
     'Withdrawal',
     'Transfer',
   ];

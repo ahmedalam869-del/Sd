@@ -2,10 +2,12 @@ import React, { useState, useRef, useEffect } from 'react';
 import { ChevronDown, Menu, User, Wallet, ShieldCheck, RotateCcw, LogOut } from 'lucide-react';
 import { MemberProfile, NavSectionId } from '../types/dashboard';
 import { ThemeSwitcher } from './ThemeSwitcher';
+import { VipMilestoneBadge } from './VipMilestoneBadge';
 
 interface HeaderProps {
   title: string;
   profile: MemberProfile;
+  totalStaked?: number;
   onOpenMobileMenu: () => void;
   onNavigate: (section: NavSectionId) => void;
   onResetDemo: () => void;
@@ -15,6 +17,7 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   title,
   profile,
+  totalStaked = 0,
   onOpenMobileMenu,
   onNavigate,
   onResetDemo,
@@ -67,8 +70,11 @@ export const Header: React.FC<HeaderProps> = ({
               {avatarInitial}
             </div>
             <div className="hidden sm:block text-left">
-              <div className="text-xs font-bold text-[var(--sv-text-primary)] tracking-wide leading-tight whitespace-nowrap">
-                {profile.fullName}
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-bold text-[var(--sv-text-primary)] tracking-wide leading-tight whitespace-nowrap">
+                  {profile.fullName}
+                </span>
+                <VipMilestoneBadge totalStaked={totalStaked} size="xs" />
               </div>
               <div className="text-[11px] font-medium text-[var(--sv-accent-text)] leading-tight whitespace-nowrap">
                 {profile.roleLabel}
@@ -86,10 +92,13 @@ export const Header: React.FC<HeaderProps> = ({
               role="menu"
               className="absolute right-0 mt-2 w-56 rounded-xl bg-[var(--sv-surface)] border border-[var(--sv-border)] shadow-2xl py-1.5 z-50"
             >
-              <div className="px-3.5 py-2 border-b border-[var(--sv-border-subtle)]">
-                <p className="text-xs font-semibold text-[var(--sv-text-primary)] truncate">
-                  {profile.fullName}
-                </p>
+              <div className="px-3.5 py-2 border-b border-[var(--sv-border-subtle)] space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[var(--sv-text-primary)] truncate">
+                    {profile.fullName}
+                  </p>
+                  <VipMilestoneBadge totalStaked={totalStaked} size="xs" />
+                </div>
                 <p className="text-[11px] font-mono-tabular text-[var(--sv-text-muted)]">
                   ID: {profile.memberId}
                 </p>

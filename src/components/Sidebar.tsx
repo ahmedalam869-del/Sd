@@ -13,11 +13,11 @@ import {
   ShieldCheck,
   Headphones,
   Download,
-  Scale,
   Activity,
   GitBranch,
   FileCheck2,
   ShieldAlert,
+  MessageSquareText,
   LogOut,
   X,
 } from 'lucide-react';
@@ -49,6 +49,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { id: 'staking', label: 'Staking', icon: Layers },
       { id: 'live-markets', label: 'Live Markets', icon: Activity },
+      { id: 'ai-advisor', label: 'Gemini Advisor', icon: MessageSquareText },
     ],
   },
   {
@@ -76,7 +77,6 @@ const NAV_GROUPS: NavGroup[] = [
       { id: 'wallet-address', label: 'Wallet Address', icon: Wallet },
       { id: 'security', label: 'Security', icon: ShieldCheck },
       { id: 'support-tickets', label: 'Support Tickets', icon: Headphones },
-      { id: 'jurisdictions', label: 'Jurisdiction Laws', icon: Scale },
       { id: 'downloads', label: 'Downloads', icon: Download },
     ],
   },

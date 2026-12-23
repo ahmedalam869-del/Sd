@@ -88,6 +88,17 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
     errorCode === 'auth/web-storage-unsupported';
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const refParam = (params.get('ref') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (refParam.length >= 4 && refParam.length <= 32) {
+      setReferralCode(refParam);
+      setMode('register');
+      setForgotMode(false);
+    }
+  }, []);
+
+  useEffect(() => {
     if (error && (isPopupOrNativeError || errorCode === 'auth/operation-not-allowed')) {
       setTroubleshooterOpen(true);
     }
@@ -178,8 +189,8 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
               Member Vault &amp; Staking Console
             </h1>
             <p className="text-sm text-[var(--sv-text-muted)] leading-relaxed max-w-md">
-              Sign in with Email &amp; Password or Google to manage staking vaults, jurisdiction-linked
-              KYC compliance, 0.02% SLV auto-credits, and 5-tier network payouts.
+              Sign in with Email &amp; Password or Google to manage staking vaults, verified KYC
+              compliance, 0.02% SLV auto-credits, and 5-tier network payouts.
             </p>
           </div>
 
@@ -190,7 +201,7 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
                 KYC &amp; Compliance Gating
               </div>
               <p className="text-[11px] text-[var(--sv-text-muted)]">
-                Identity verification tied directly to 20 country regulatory frameworks.
+                Identity verification with Aadhaar &amp; PAN eKYC and admin review before withdrawals.
               </p>
             </div>
             <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-4 space-y-1.5">

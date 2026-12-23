@@ -14,6 +14,8 @@ import {
 import { AccountStatus, MemberState, ReferralMember } from '../types/dashboard';
 import { LEVEL_COMMISSION_TIERS } from '../data/initialState';
 import { ThemeId, useTheme } from '../theme/ThemeContext';
+import { getVipMilestone } from '../utils/vipMilestones';
+import { VipMilestoneBadge } from './VipMilestoneBadge';
 
 export interface TreeMemberNode {
   id: string;
@@ -31,8 +33,8 @@ interface NetworkTreeChartProps {
   onAddDownline?: (level: number, parentMemberId?: string, stakeVolume?: number) => void;
 }
 
-const NODE_WIDTH = 176;
-const NODE_HEIGHT = 72;
+const NODE_WIDTH = 204;
+const NODE_HEIGHT = 74;
 
 const LEVEL_COLORS_DARK: Record<number, string> = {
   0: '#F5C451',
@@ -149,7 +151,7 @@ const SAMPLE_TREE_CHILDREN: TreeMemberNode[] = [
     name: 'Zayd Al-Mansoor',
     level: 1,
     status: 'Active',
-    totalStaked: 4500,
+    totalStaked: 5500,
     children: [
       {
         id: 'bp-1-1',
@@ -213,7 +215,7 @@ const SAMPLE_TREE_CHILDREN: TreeMemberNode[] = [
     name: 'Tariq Hassan',
     level: 1,
     status: 'Active',
-    totalStaked: 6200,
+    totalStaked: 15500,
     children: [
       {
         id: 'bp-2-1',
@@ -703,6 +705,12 @@ export const NetworkTreeChart: React.FC<NetworkTreeChartProps> = ({
                 const levelColor = levelColors[data.level] || '#64748B';
                 const totalDirectChildren = countOriginalChildren(depthPrunedTree, data.id);
                 const isCollapsed = collapsedIds.has(data.id);
+                const vip = getVipMilestone(data.totalStaked);
+                const maxNameChars = vip ? 15 : 22;
+                const displayName =
+                  data.name.length > maxNameChars
+                    ? `${data.name.slice(0, maxNameChars - 1)}…`
+                    : data.name;
 
                 return (
                   <g
@@ -775,19 +783,44 @@ export const NetworkTreeChart: React.FC<NetworkTreeChartProps> = ({
                     {/* Name */}
                     <text
                       x={10}
-                      y={41}
+                      y={42}
                       fill={svgPalette.nameText}
                       fontSize={11}
                       fontWeight={600}
                       fontFamily="Plus Jakarta Sans, sans-serif"
                     >
-                      {data.name.length > 19 ? `${data.name.slice(0, 18)}…` : data.name}
+                      {displayName}
                     </text>
+
+                    {/* VIP Milestone Badge next to Member Name */}
+                    {vip && (
+                      <g transform={`translate(${NODE_WIDTH - 64}, 30)`}>
+                        <rect
+                          width={54}
+                          height={16}
+                          rx={4}
+                          fill={isDark ? vip.svgBgDark : vip.svgBgLight}
+                          stroke={isDark ? vip.svgBorderDark : vip.svgBorderLight}
+                          strokeWidth={1}
+                        />
+                        <text
+                          x={27}
+                          y={11}
+                          textAnchor="middle"
+                          fill={isDark ? vip.svgTextDark : vip.svgTextLight}
+                          fontSize={8.5}
+                          fontWeight={700}
+                          fontFamily="JetBrains Mono, monospace"
+                        >
+                          {vip.label.toUpperCase()}
+                        </text>
+                      </g>
+                    )}
 
                     {/* Staked Volume */}
                     <text
                       x={10}
-                      y={58}
+                      y={60}
                       fill={svgPalette.mutedText}
                       fontSize={10}
                       fontFamily="JetBrains Mono, monospace"
@@ -837,9 +870,12 @@ export const NetworkTreeChart: React.FC<NetworkTreeChartProps> = ({
                 <div className="text-[10px] font-semibold tracking-wider text-[var(--sv-text-subtle)] uppercase">
                   Selected Network Node
                 </div>
-                <h3 className="text-base font-bold text-[var(--sv-text-primary)] mt-0.5">
-                  {selectedNode.name}
-                </h3>
+                <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                  <h3 className="text-base font-bold text-[var(--sv-text-primary)]">
+                    {selectedNode.name}
+                  </h3>
+                  <VipMilestoneBadge totalStaked={selectedNode.totalStaked} size="xs" showNextHint />
+                </div>
                 <div className="flex items-center gap-2 mt-1">
                   <span className="text-xs font-mono-tabular font-bold text-[var(--sv-accent-text)]">
                     {selectedNode.memberId}

@@ -18,6 +18,8 @@
         "kycStatus": { "type": "string", "enum": ["Unverified", "Pending", "Approved", "Rejected"] },
         "kycTier": { "type": "string", "maxLength": 80 },
         "kycNote": { "type": "string", "maxLength": 300 },
+        "isFrozen": { "type": "boolean" },
+        "frozenReason": { "type": "string", "maxLength": 240 },
         "incomeWallet": { "type": "number" },
         "activationWallet": { "type": "number" },
         "totalEarning": { "type": "number" },
@@ -257,6 +259,53 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "action", "detail", "provider", "date", "createdAt"]
+    },
+    "ReferralCodeMapping": {
+      "title": "ReferralCodeMapping",
+      "description": "Zero-PII member referral code directory mapping public member codes to owner UIDs and upline sponsors.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9]+$" },
+        "uplineUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uplineMemberId": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "memberId", "createdAt"]
+    },
+    "ReferralCommissionRecord": {
+      "title": "ReferralCommissionRecord",
+      "description": "Queued multi-tier commission payout attributed from a verified downline staking event.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromMemberId": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9]+$" },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "stakeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "level": { "type": "number" },
+        "stakeAmount": { "type": "number" },
+        "commissionAmount": { "type": "number" },
+        "claimed": { "type": "boolean" },
+        "date": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "claimedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "fromUid", "fromMemberId", "fromName", "stakeId", "level", "stakeAmount", "commissionAmount", "claimed", "date", "createdAt"]
+    },
+    "SecurityConfigSetting": {
+      "title": "SecurityConfigSetting",
+      "description": "Strictly owner-private TOTP secret and salted SHA-256 withdrawal PIN credentials.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "totpEnabled": { "type": "boolean" },
+        "totpSecret": { "type": "string", "maxLength": 128 },
+        "withdrawalPinHash": { "type": "string", "maxLength": 128 },
+        "withdrawalPinSalt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "totpEnabled", "updatedAt"]
     }
   },
   "firestore": {
@@ -295,6 +344,18 @@
     "/users/{userId}/securityEvents/{eventId}": {
       "schema": { "$ref": "#/entities/SecurityEventRecord" },
       "description": "Member security & access audit log."
+    },
+    "/users/{userId}/commissions/{commissionId}": {
+      "schema": { "$ref": "#/entities/ReferralCommissionRecord" },
+      "description": "Pending and claimed multi-tier referral commissions from real downline stakes."
+    },
+    "/users/{userId}/securitySettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SecurityConfigSetting" },
+      "description": "Strictly private TOTP 2FA secret and salted withdrawal PIN credentials."
+    },
+    "/referralCodes/{memberCode}": {
+      "schema": { "$ref": "#/entities/ReferralCodeMapping" },
+      "description": "Zero-PII referral code directory for upline sponsor lookup."
     },
     "/kycSubmissions/{userId}": {
       "schema": { "$ref": "#/entities/KycSubmission" },
