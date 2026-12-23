@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, LogOut, RotateCcw, Wifi } from 'lucide-react';
 import {
   EmailAuthProvider,
   User,
   createUserWithEmailAndPassword,
+  getRedirectResult,
   linkWithCredential,
   onAuthStateChanged,
   reauthenticateWithCredential,
@@ -11,6 +12,7 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut as firebaseSignOut,
   updatePassword,
   updateProfile,
@@ -54,7 +56,16 @@ import {
   LEVEL_COMMISSION_TIERS,
 } from './data/initialState';
 import { JURISDICTION_LAWS } from './data/jurisdictionLaws';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
+import {
+  auth,
+  db,
+  FIREBASE_RUNTIME_CONFIG,
+  FirebaseDiagnosticResult,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+  runFirebaseDiagnostic,
+} from './firebase';
 import { addToBreakdown, normalizeBreakdown } from './utils/commissions';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
@@ -120,10 +131,50 @@ const buildMemberIdFromUid = (uid: string): string => {
   return (cleaned.slice(0, 6) || 'SV1001').padEnd(6, '8');
 };
 
-const mapAuthErrorMessage = (err: unknown): string => {
+const extractAuthErrorCode = (err: unknown): string | null => {
+  if (err && typeof err === 'object' && 'code' in err && typeof (err as { code: unknown }).code === 'string') {
+    return (err as { code: string }).code;
+  }
   const raw = err instanceof Error ? err.message : String(err);
-  if (raw.includes('auth/operation-not-allowed')) {
-    return 'Email/Password sign-in is not enabled yet in Firebase Console. Open Firebase Console -> Authentication -> Sign-in method and enable Email/Password, or use Google Sign-In below.';
+  const match = /\((auth\/[a-z0-9-]+)\)/i.exec(raw);
+  return match ? match[1] : null;
+};
+
+const mapAuthErrorMessage = (err: unknown): string => {
+  const code = extractAuthErrorCode(err);
+  const raw = err instanceof Error ? err.message : String(err);
+  const hostname = typeof window !== 'undefined' ? window.location.hostname : 'this host';
+
+  if (code === 'auth/operation-not-allowed' || raw.includes('auth/operation-not-allowed')) {
+    return `This sign-in provider is disabled in Firebase Console (${FIREBASE_RUNTIME_CONFIG.projectId}). Enable Email/Password under Authentication -> Sign-in method, or use Google Sign-In below.`;
+  }
+  if (code === 'auth/unauthorized-domain' || raw.includes('auth/unauthorized-domain')) {
+    return `Unauthorized domain "${hostname}". Add "${hostname}" in Firebase Console -> Authentication -> Settings -> Authorized domains to allow login from this app or native wrapper.`;
+  }
+  if (
+    code === 'auth/popup-blocked' ||
+    code === 'auth/cancelled-popup-request' ||
+    code === 'auth/operation-not-supported-in-this-environment'
+  ) {
+    return 'Sign-in popup was blocked or is unsupported in this browser/WebView. Use "Retry Google Sign-In via Full-Page Redirect" below or sign in with Email & Password.';
+  }
+  if (code === 'auth/popup-closed-by-user') {
+    return 'Google sign-in popup was closed before finishing. Try again or use Redirect mode if your device blocks popups.';
+  }
+  if (code === 'auth/web-storage-unsupported') {
+    return 'Browser/WebView storage is blocked. Enable DOM Storage & Cookies in your native WebView settings and try again.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Network request to Firebase failed. Check internet connectivity, SSL certificates, or firewall rules.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Too many login attempts from this device. Wait a moment or reset your password.';
+  }
+  if (code === 'auth/invalid-email') {
+    return 'Please enter a valid email address.';
+  }
+  if (code === 'auth/user-not-found') {
+    return 'No account found with this email. Switch to Create Account to register.';
   }
   if (raw.includes('auth/invalid-credential') || raw.includes('auth/wrong-password')) {
     return 'Invalid email or password. Please try again or reset your password.';
@@ -137,16 +188,65 @@ const mapAuthErrorMessage = (err: unknown): string => {
   return err instanceof Error ? err.message : 'Unable to complete authentication.';
 };
 
+const parseFirestoreLoadError = (err: unknown): { title: string; detail: string; raw: string } => {
+  const raw = err instanceof Error ? err.message : String(err);
+  try {
+    const parsed = JSON.parse(raw) as { error?: string; operationType?: string; path?: string | null };
+    const inner = parsed.error || raw;
+    const lower = inner.toLowerCase();
+    if (lower.includes('quota')) {
+      return {
+        title: 'Firestore Daily Quota Exceeded',
+        detail: 'Free-tier daily quota has been reached. Quota resets at midnight Pacific Time.',
+        raw: `${parsed.operationType || 'read'} @ ${parsed.path || 'unknown'}: ${inner}`,
+      };
+    }
+    if (lower.includes('permission') || lower.includes('insufficient')) {
+      return {
+        title: 'Firestore Permission Denied',
+        detail: `Access was denied at "${parsed.path || 'unknown'}" (${parsed.operationType || 'operation'}). Verify your email is verified and security rules are deployed.`,
+        raw: inner,
+      };
+    }
+    if (lower.includes('offline') || lower.includes('unavailable')) {
+      return {
+        title: 'Firestore Connection Unavailable',
+        detail: 'Unable to reach Cloud Firestore. Check your device network connection and retry.',
+        raw: inner,
+      };
+    }
+    return {
+      title: 'Firebase Data Load Error',
+      detail: inner,
+      raw: `${parsed.operationType || 'read'} @ ${parsed.path || 'unknown'}`,
+    };
+  } catch {
+    return {
+      title: 'Firebase Connection Error',
+      detail: raw,
+      raw,
+    };
+  }
+};
+
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [, setAuthSyncVersion] = useState(0);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
+  const [vaultLoadError, setVaultLoadError] = useState<{
+    title: string;
+    detail: string;
+    raw: string;
+  } | null>(null);
+  const [recoveryDiag, setRecoveryDiag] = useState<FirebaseDiagnosticResult | null>(null);
   const pendingReferralRef = useRef<string>('');
   const pendingNameRef = useRef<string>('');
+  const pendingLoginProviderRef = useRef<string | null>(null);
 
   const [state, setState] = useState<MemberState>(INITIAL_MEMBER_STATE);
   const [activeSection, setActiveSection] = useState<NavSectionId>('dashboard');
@@ -209,6 +309,7 @@ export default function App() {
     const uid = user.uid;
     const userDocPath = `users/${uid}`;
     setDataLoading(true);
+    setVaultLoadError(null);
     try {
       const userRef = doc(db, 'users', uid);
       let userSnap;
@@ -403,10 +504,21 @@ export default function App() {
         securityEvents: byNewestId(securityEvents),
         kycSubmission,
       });
+
+      if (pendingLoginProviderRef.current) {
+        const provider = pendingLoginProviderRef.current;
+        pendingLoginProviderRef.current = null;
+        await logSecurityEvent(
+          uid,
+          'Authenticated Session',
+          `Signed in to Solis Vault CRM (${user.email || baseProfile.email})`,
+          provider
+        );
+      }
     } finally {
       setDataLoading(false);
     }
-  }, []);
+  }, [logSecurityEvent]);
 
   const loadAdminQueues = useCallback(async () => {
     if (!isAdmin) return;
@@ -442,12 +554,29 @@ export default function App() {
   }, [isAdmin]);
 
   useEffect(() => {
+    getRedirectResult(auth)
+      .then((result) => {
+        if (result?.user) {
+          pendingLoginProviderRef.current = 'Google OAuth (Redirect)';
+          showToast('Signed in to Solis Vault CRM.');
+        }
+      })
+      .catch((err) => {
+        setAuthErrorCode(extractAuthErrorCode(err));
+        setAuthError(mapAuthErrorMessage(err));
+      });
+  }, [showToast]);
+
+  useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
       if (user && user.emailVerified) {
-        loadMemberData(user);
+        loadMemberData(user).catch((err) => {
+          setVaultLoadError(parseFirestoreLoadError(err));
+        });
       } else {
+        setVaultLoadError(null);
         setState(INITIAL_MEMBER_STATE);
       }
     });
@@ -456,29 +585,35 @@ export default function App() {
 
   useEffect(() => {
     if (activeSection === 'admin' && isAdmin) {
-      loadAdminQueues();
+      loadAdminQueues().catch((err) => {
+        showToast(parseFirestoreLoadError(err).title);
+      });
     }
-  }, [activeSection, isAdmin, loadAdminQueues]);
+  }, [activeSection, isAdmin, loadAdminQueues, showToast]);
 
-  const handleGoogleSignIn = async (mode: 'login' | 'register', referralCode?: string) => {
+  const handleGoogleSignIn = async (
+    mode: 'login' | 'register',
+    referralCode?: string,
+    useRedirect = false
+  ) => {
     setAuthLoading(true);
     setAuthError(null);
+    setAuthErrorCode(null);
     setAuthNotice(null);
     if (mode === 'register' && referralCode) {
       pendingReferralRef.current = referralCode;
     }
     try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      if (cred.user.emailVerified) {
-        await logSecurityEvent(
-          cred.user.uid,
-          'Authenticated Session',
-          `Signed in to Solis Vault CRM (${cred.user.email})`,
-          'Google OAuth'
-        );
+      pendingLoginProviderRef.current = useRedirect ? 'Google OAuth (Redirect)' : 'Google OAuth';
+      if (useRedirect) {
+        await signInWithRedirect(auth, googleProvider);
+        return;
       }
+      await signInWithPopup(auth, googleProvider);
       showToast(mode === 'register' ? 'Member account ready.' : 'Signed in to Solis Vault CRM.');
     } catch (err) {
+      pendingLoginProviderRef.current = null;
+      setAuthErrorCode(extractAuthErrorCode(err));
       setAuthError(mapAuthErrorMessage(err));
     } finally {
       setAuthLoading(false);
@@ -488,6 +623,7 @@ export default function App() {
   const handleEmailAuth = async (payload: EmailAuthPayload) => {
     setAuthLoading(true);
     setAuthError(null);
+    setAuthErrorCode(null);
     setAuthNotice(null);
     try {
       if (payload.mode === 'register') {
@@ -500,18 +636,17 @@ export default function App() {
         await sendEmailVerification(cred.user);
         showToast('Verification link sent to your email.');
       } else {
+        pendingLoginProviderRef.current = 'Email & Password';
         const cred = await signInWithEmailAndPassword(auth, payload.email, payload.password);
         if (cred.user.emailVerified) {
-          await logSecurityEvent(
-            cred.user.uid,
-            'Authenticated Session',
-            `Signed in via email credentials (${payload.email})`,
-            'Email & Password'
-          );
           showToast('Signed in to Solis Vault CRM.');
+        } else {
+          pendingLoginProviderRef.current = null;
         }
       }
     } catch (err) {
+      pendingLoginProviderRef.current = null;
+      setAuthErrorCode(extractAuthErrorCode(err));
       setAuthError(mapAuthErrorMessage(err));
     } finally {
       setAuthLoading(false);
@@ -521,11 +656,13 @@ export default function App() {
   const handlePasswordReset = async (email: string) => {
     setAuthLoading(true);
     setAuthError(null);
+    setAuthErrorCode(null);
     setAuthNotice(null);
     try {
       await sendPasswordResetEmail(auth, email);
       setAuthNotice(`Password reset link sent to ${email}. Check your inbox.`);
     } catch (err) {
+      setAuthErrorCode(extractAuthErrorCode(err));
       setAuthError(mapAuthErrorMessage(err));
     } finally {
       setAuthLoading(false);
@@ -556,7 +693,9 @@ export default function App() {
       setAuthSyncVersion((v) => v + 1);
       if (updated.emailVerified) {
         await updated.getIdToken(true);
-        await loadMemberData(updated);
+        await loadMemberData(updated).catch((err) => {
+          setVaultLoadError(parseFirestoreLoadError(err));
+        });
         showToast('Email verified! Welcome to Solis Vault CRM.');
       } else {
         showToast('Email not verified yet. Please click the link in your inbox.');
@@ -572,6 +711,8 @@ export default function App() {
     try {
       await firebaseSignOut(auth);
       setActiveSection('dashboard');
+      setVaultLoadError(null);
+      setRecoveryDiag(null);
       setAdminWithdrawals([]);
       setAdminKycList([]);
       setAdminTickets([]);
@@ -1747,6 +1888,7 @@ export default function App() {
       <AuthGateView
         loading={authLoading}
         error={authError}
+        errorCode={authErrorCode}
         notice={authNotice}
         onGoogleSignIn={handleGoogleSignIn}
         onEmailAuth={handleEmailAuth}
@@ -1764,6 +1906,79 @@ export default function App() {
         onRefreshVerification={handleRefreshVerification}
         onSignOut={handleSignOut}
       />
+    );
+  }
+
+  if (vaultLoadError) {
+    return (
+      <div className="min-h-screen bg-[var(--sv-bg)] text-[var(--sv-text-primary)] flex items-center justify-center p-4 sm:p-6">
+        <div className="max-w-lg w-full bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-2xl p-6 sm:p-7 shadow-2xl space-y-5">
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-xl bg-red-500/15 border border-red-500/30 flex items-center justify-center shrink-0 text-red-600 dark:text-red-400">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h1 className="text-base font-bold text-[var(--sv-text-primary)]">
+                {vaultLoadError.title}
+              </h1>
+              <p className="text-xs text-[var(--sv-text-muted)] leading-relaxed">
+                {vaultLoadError.detail}
+              </p>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-[var(--sv-input)] border border-[var(--sv-border)] text-[11px] font-mono-tabular text-[var(--sv-text-muted)] break-all">
+            {vaultLoadError.raw}
+          </div>
+
+          {recoveryDiag && (
+            <div
+              className={`p-3 rounded-xl border text-xs ${
+                recoveryDiag.ok
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-red-500/10 border-red-500/30 text-red-700 dark:text-red-300'
+              }`}
+            >
+              <strong>{recoveryDiag.ok ? 'Connected' : recoveryDiag.code}:</strong>{' '}
+              {recoveryDiag.message}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={() =>
+                loadMemberData(firebaseUser).catch((err) =>
+                  setVaultLoadError(parseFirestoreLoadError(err))
+                )
+              }
+              className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[var(--sv-accent)] hover:bg-[var(--sv-accent-hover)] text-[var(--sv-accent-ink)] text-xs font-bold cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Retry Loading Vault</span>
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await runFirebaseDiagnostic();
+                setRecoveryDiag(res);
+              }}
+              className="inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-text-primary)] cursor-pointer"
+            >
+              <Wifi className="w-3.5 h-3.5 text-[var(--sv-accent-text)]" />
+              <span>Test Connection</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-red-500/30 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-500/10 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </div>
+      </div>
     );
   }
 

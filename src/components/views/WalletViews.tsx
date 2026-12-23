@@ -21,6 +21,7 @@ import {
 } from '../../types/dashboard';
 import { DEPOSIT_NETWORKS, STAKING_PLANS } from '../../data/initialState';
 import { JURISDICTION_LAWS } from '../../data/jurisdictionLaws';
+import { DepositQrCard } from '../DepositQrCard';
 
 const formatUsd = (amount: number) =>
   `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -415,9 +416,9 @@ export const DepositView: React.FC<DepositViewProps> = ({
 
         <div>
           <span className="block text-xs font-medium text-[var(--sv-text-muted)] mb-2">
-            Select Network
+            Select Deposit Asset &amp; Network (USDT · BTC · ETH · USDC)
           </span>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
             {DEPOSIT_NETWORKS.map((net) => {
               const active = net.id === network.id;
               return (
@@ -425,7 +426,7 @@ export const DepositView: React.FC<DepositViewProps> = ({
                   key={net.id}
                   type="button"
                   onClick={() => setSelectedNetworkId(net.id)}
-                  className={`px-3.5 py-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`px-3 py-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer text-center ${
                     active
                       ? 'bg-[var(--sv-accent-soft)] border-[var(--sv-accent-border)] text-[var(--sv-accent-text)]'
                       : 'bg-[var(--sv-input)] border-[var(--sv-border)] text-[var(--sv-text-secondary)] hover:border-[var(--sv-border-strong)]'
@@ -461,6 +462,15 @@ export const DepositView: React.FC<DepositViewProps> = ({
             Activation Wallet for ID activation and staking.
           </p>
         </div>
+
+        <DepositQrCard
+          networkLabel={network.label}
+          asset={network.asset}
+          uriScheme={network.uriScheme}
+          treasuryAddress={network.address}
+          usdAmount={parsedAmount}
+          onCopyText={onCopyText}
+        />
       </div>
 
       <form
