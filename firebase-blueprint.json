@@ -1,0 +1,312 @@
+{
+  "entities": {
+    "UserMemberAccount": {
+      "title": "UserMemberAccount",
+      "description": "Private member account profile, KYC status, balances, and multi-tier commission totals for Solis Vault CRM.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9]+$" },
+        "referredBy": { "type": "string", "maxLength": 32 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "roleLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "country": { "type": "string", "maxLength": 80 },
+        "twoFactorEnabled": { "type": "boolean" },
+        "accountStatus": { "type": "string", "enum": ["Inactive", "Active"] },
+        "kycStatus": { "type": "string", "enum": ["Unverified", "Pending", "Approved", "Rejected"] },
+        "kycTier": { "type": "string", "maxLength": 80 },
+        "kycNote": { "type": "string", "maxLength": 300 },
+        "incomeWallet": { "type": "number" },
+        "activationWallet": { "type": "number" },
+        "totalEarning": { "type": "number" },
+        "totalStaked": { "type": "number" },
+        "levelEarning": { "type": "number" },
+        "levelEarningsBreakdown": { "type": "object" },
+        "slvBalance": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "memberId",
+        "fullName",
+        "roleLabel",
+        "email",
+        "phone",
+        "country",
+        "twoFactorEnabled",
+        "accountStatus",
+        "incomeWallet",
+        "activationWallet",
+        "totalEarning",
+        "totalStaked",
+        "levelEarning",
+        "slvBalance",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TransactionRecord": {
+      "title": "TransactionRecord",
+      "description": "Immutable ledger entry for deposits, staking, payouts, withdrawals, and transfers.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["Deposit", "Staking", "Payout", "Withdrawal", "Transfer", "Activation", "SLV Credit"] },
+        "description": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["USD", "SLV"] },
+        "status": { "type": "string", "enum": ["Completed", "Pending", "Processing", "Rejected"] },
+        "date": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "txHash": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "type", "description", "amount", "currency", "status", "date", "createdAt"]
+    },
+    "PayoutRecord": {
+      "title": "PayoutRecord",
+      "description": "Yield or network commission payout record.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["Completed", "Pending", "Processing", "Rejected"] },
+        "date": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "type", "amount", "status", "date", "createdAt"]
+    },
+    "WithdrawalRecord": {
+      "title": "WithdrawalRecord",
+      "description": "Member withdrawal request.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amount": { "type": "number" },
+        "network": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "address": { "type": "string", "minLength": 8, "maxLength": 160 },
+        "status": { "type": "string", "enum": ["Completed", "Pending", "Processing", "Rejected"] },
+        "date": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "reviewerNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "amount", "network", "address", "status", "date", "createdAt"]
+    },
+    "AdminWithdrawalRecord": {
+      "title": "AdminWithdrawalRecord",
+      "description": "Admin review queue mirror for member withdrawal requests.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9]+$" },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "memberEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "amount": { "type": "number" },
+        "network": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "address": { "type": "string", "minLength": 8, "maxLength": 160 },
+        "status": { "type": "string", "enum": ["Completed", "Pending", "Processing", "Rejected"] },
+        "date": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "reviewerNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "memberId", "memberName", "memberEmail", "amount", "network", "address", "status", "date", "createdAt", "updatedAt"]
+    },
+    "ActiveStake": {
+      "title": "ActiveStake",
+      "description": "Active staking contract held by the member.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "principal": { "type": "number" },
+        "dailyRate": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "slvCredited": { "type": "number" },
+        "accruedProfit": { "type": "number" },
+        "startDate": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Running", "Completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "planName", "principal", "dailyRate", "durationDays", "slvCredited", "accruedProfit", "startDate", "status", "createdAt", "updatedAt"]
+    },
+    "SavedWalletAddress": {
+      "title": "SavedWalletAddress",
+      "description": "Saved external payout wallet address.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "network": { "type": "string", "enum": ["USDT (TRC-20)", "USDT (BEP-20)", "USDC (ERC-20)", "SLV Network"] },
+        "address": { "type": "string", "minLength": 10, "maxLength": 160 },
+        "isDefault": { "type": "boolean" },
+        "addedAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "label", "network", "address", "isDefault", "addedAt", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Member support inquiry ticket.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["Account & Activation", "Deposits & Withdrawals", "Staking & SLV", "Security", "General"] },
+        "priority": { "type": "string", "enum": ["Normal", "High", "Urgent"] },
+        "message": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Open", "In Review", "Resolved"] },
+        "reply": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAtTs": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "subject", "category", "priority", "message", "status", "createdAt", "createdAtTs"]
+    },
+    "AdminSupportTicket": {
+      "title": "AdminSupportTicket",
+      "description": "Admin review queue mirror for member support tickets.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9]+$" },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "memberEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["Account & Activation", "Deposits & Withdrawals", "Staking & SLV", "Security", "General"] },
+        "priority": { "type": "string", "enum": ["Normal", "High", "Urgent"] },
+        "message": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Open", "In Review", "Resolved"] },
+        "reply": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAtTs": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "memberId", "memberName", "memberEmail", "subject", "category", "priority", "message", "status", "createdAt", "createdAtTs", "updatedAt"]
+    },
+    "ReferralMember": {
+      "title": "ReferralMember",
+      "description": "Multi-tier downline referral member registered under the user's network.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9]+$" },
+        "parentMemberId": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "level": { "type": "number" },
+        "status": { "type": "string", "enum": ["Inactive", "Active"] },
+        "totalStaked": { "type": "number" },
+        "commissionGenerated": { "type": "number" },
+        "joinedAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "memberId", "name", "level", "status", "totalStaked", "joinedAt", "createdAt"]
+    },
+    "KycSubmission": {
+      "title": "KycSubmission",
+      "description": "Jurisdiction-linked KYC identity submission for admin compliance review.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "legalName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "country": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "jurisdictionStatus": { "type": "string", "enum": ["Licensed / Regulated", "Permitted", "Restricted"] },
+        "dateOfBirth": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "documentType": {
+          "type": "string",
+          "enum": ["Passport", "National ID", "Driver License", "Aadhaar Card", "PAN Card", "Aadhaar & PAN Combo"]
+        },
+        "documentLast4": { "type": "string", "minLength": 2, "maxLength": 16 },
+        "taxId": { "type": "string", "maxLength": 40 },
+        "aadhaarMasked": { "type": "string", "maxLength": 16, "pattern": "^(XXXX-XXXX-[0-9]{4})?$" },
+        "aadhaarRefId": { "type": "string", "maxLength": 80 },
+        "aadhaarApiVerified": { "type": "boolean" },
+        "panNumber": { "type": "string", "maxLength": 16, "pattern": "^([A-Z]{5}[0-9]{4}[A-Z])?$" },
+        "panApiVerified": { "type": "boolean" },
+        "kycProvider": { "type": "string", "maxLength": 80 },
+        "documentFileName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "documentFileSizeKb": { "type": "number" },
+        "documentChecksum": { "type": "string", "maxLength": 80 },
+        "selfieConfirmed": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected"] },
+        "reviewerNote": { "type": "string", "maxLength": 300 },
+        "submittedAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "memberId", "email", "legalName", "country", "jurisdictionStatus", "dateOfBirth", "documentType", "documentLast4", "taxId", "documentFileName", "documentFileSizeKb", "documentChecksum", "selfieConfirmed", "status", "submittedAt", "createdAt", "updatedAt"]
+    },
+    "SecurityEventRecord": {
+      "title": "SecurityEventRecord",
+      "description": "Member security & access audit log entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "detail": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "provider": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "date": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "action", "detail", "provider", "date", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserMemberAccount" },
+      "description": "Private member profile and wallet state scoped strictly to the authenticated user or owner admin."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/TransactionRecord" },
+      "description": "Member transaction ledger entries."
+    },
+    "/users/{userId}/payouts/{payoutId}": {
+      "schema": { "$ref": "#/entities/PayoutRecord" },
+      "description": "Member payout history."
+    },
+    "/users/{userId}/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/WithdrawalRecord" },
+      "description": "Member withdrawal requests."
+    },
+    "/users/{userId}/stakes/{stakeId}": {
+      "schema": { "$ref": "#/entities/ActiveStake" },
+      "description": "Member staking positions."
+    },
+    "/users/{userId}/walletAddresses/{walletId}": {
+      "schema": { "$ref": "#/entities/SavedWalletAddress" },
+      "description": "Saved withdrawal wallet addresses."
+    },
+    "/users/{userId}/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Support tickets opened by the member."
+    },
+    "/users/{userId}/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/ReferralMember" },
+      "description": "Multi-tier downline referrals attributed to the member."
+    },
+    "/users/{userId}/securityEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/SecurityEventRecord" },
+      "description": "Member security & access audit log."
+    },
+    "/kycSubmissions/{userId}": {
+      "schema": { "$ref": "#/entities/KycSubmission" },
+      "description": "KYC verification submissions reviewed by the admin."
+    },
+    "/adminWithdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/AdminWithdrawalRecord" },
+      "description": "Global withdrawal queue for admin approval/rejection."
+    },
+    "/adminTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/AdminSupportTicket" },
+      "description": "Global support ticket queue for admin replies and resolution."
+    }
+  }
+}

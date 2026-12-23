@@ -1,0 +1,6 @@
+{
+  "name": "Solis Vault CRM",
+  "description": "Member dashboard, staking, wallet, and referral network management CRM for Solis Vault.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
