@@ -13,6 +13,7 @@ import {
 import { TrendingUp } from 'lucide-react';
 import { MemberState } from '../types/dashboard';
 import { ThemeId, useTheme } from '../theme/ThemeContext';
+import { useNumberTween } from '../hooks/useNumberTween';
 
 interface PortfolioGrowthChartProps {
   state: MemberState;
@@ -226,7 +227,12 @@ export const PortfolioGrowthChart: React.FC<PortfolioGrowthChartProps> = ({ stat
 
   const firstPoint = chartData[0]?.portfolio ?? 0;
   const latestPoint = chartData[chartData.length - 1]?.portfolio ?? 0;
+  const latestStaked = chartData[chartData.length - 1]?.staked ?? 0;
   const deltaUsd = latestPoint - firstPoint;
+
+  const tweenedDelta = useNumberTween(deltaUsd, { durationMs: 600 });
+  const tweenedPortfolio = useNumberTween(latestPoint, { durationMs: 600 });
+  const tweenedStaked = useNumberTween(latestStaked, { durationMs: 600 });
 
   return (
     <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-5 space-y-4">
@@ -239,8 +245,8 @@ export const PortfolioGrowthChart: React.FC<PortfolioGrowthChartProps> = ({ stat
               Portfolio &amp; Staking Growth
             </h2>
             <span className="text-xs font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">
-              {deltaUsd >= 0 ? '+' : ''}
-              {formatUsdExact(deltaUsd)}
+              {tweenedDelta.value >= 0 ? '+' : ''}
+              {formatUsdExact(tweenedDelta.value)}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--sv-text-muted)]">
@@ -251,7 +257,7 @@ export const PortfolioGrowthChart: React.FC<PortfolioGrowthChartProps> = ({ stat
               />
               <span>Total Portfolio</span>
               <span className="font-mono-tabular text-[var(--sv-text-primary)] font-semibold">
-                {formatUsdExact(latestPoint)}
+                {formatUsdExact(tweenedPortfolio.value)}
               </span>
             </span>
             <span className="inline-flex items-center gap-1.5">
@@ -261,7 +267,7 @@ export const PortfolioGrowthChart: React.FC<PortfolioGrowthChartProps> = ({ stat
               />
               <span>Staked Balance</span>
               <span className="font-mono-tabular text-[var(--sv-text-secondary)] font-semibold">
-                {formatUsdExact(chartData[chartData.length - 1]?.staked ?? 0)}
+                {formatUsdExact(tweenedStaked.value)}
               </span>
             </span>
           </div>

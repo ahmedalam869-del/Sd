@@ -21,22 +21,81 @@ import {
   Search,
   DollarSign,
   UserCog,
+  ArrowDownCircle,
+  Mail,
+  ExternalLink,
+  Download,
+  X,
 } from 'lucide-react';
 import {
   AccountStatus,
+  AdminDepositRecord,
   AdminMemberMetrics,
   AdminSupportTicket,
   AdminWithdrawalRecord,
   KycSubmission,
+  PublicInquiryRecord,
 } from '../../types/dashboard';
+import { useCurrency } from '../../currency/CurrencyContext';
 import { getEffectiveVipPerks } from '../../utils/vipMilestones';
+
+function escapeCsvCell(value: unknown): string {
+  const raw = value === null || value === undefined ? '' : String(value);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+function downloadCsvFile(filename: string, headers: string[], rows: unknown[][]): void {
+  const lines = [
+    headers.map(escapeCsvCell).join(','),
+    ...rows.map((row) => row.map(escapeCsvCell).join(',')),
+  ];
+  const blob = new Blob([`\uFEFF${lines.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  URL.revokeObjectURL(url);
+}
 
 interface AdminConsoleViewProps {
   adminOwnerUid: string;
   withdrawals: AdminWithdrawalRecord[];
   kycSubmissions: KycSubmission[];
   tickets: AdminSupportTicket[];
+  deposits?: AdminDepositRecord[];
+  inquiries?: PublicInquiryRecord[];
   members: AdminMemberMetrics[];
+  counts?: {
+    pendingWithdrawals: number;
+    pendingDeposits?: number;
+    pendingKyc: number;
+    openTickets: number;
+    newInquiries?: number;
+    totalMembers: number;
+  };
+  hasMore?: {
+    withdrawals: boolean;
+    deposits?: boolean;
+    kyc: boolean;
+    tickets: boolean;
+    inquiries?: boolean;
+    members: boolean;
+  };
+  loadingMore?: {
+    withdrawals: boolean;
+    deposits?: boolean;
+    kyc: boolean;
+    tickets: boolean;
+    inquiries?: boolean;
+    members: boolean;
+  };
+  onLoadMore?: (
+    queue: 'withdrawals' | 'deposits' | 'kyc' | 'tickets' | 'inquiries' | 'members'
+  ) => Promise<void>;
   loading: boolean;
   onRefresh: () => Promise<void>;
   onDecideWithdrawal: (
@@ -80,17 +139,31 @@ interface AdminConsoleViewProps {
     amount: number,
     note: string
   ) => Promise<void>;
+  onDecideDeposit?: (
+    item: AdminDepositRecord,
+    decision: 'Completed' | 'Rejected',
+    note: string,
+    onChainMeta?: { verified: boolean; blockNumber: number | null }
+  ) => Promise<void>;
+  onUpdateInquiry?: (
+    item: PublicInquiryRecord,
+    status: PublicInquiryRecord['status'],
+    note: string
+  ) => Promise<void>;
 }
-
-const formatUsd = (amount: number) =>
-  `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   adminOwnerUid,
   withdrawals,
   kycSubmissions,
   tickets,
+  deposits = [],
+  inquiries = [],
   members,
+  counts,
+  hasMore,
+  loadingMore,
+  onLoadMore,
   loading,
   onRefresh,
   onDecideWithdrawal,
@@ -100,17 +173,35 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   onRespondTicket,
   onUpdateMemberControl,
   onAdjustMemberBalance,
+  onDecideDeposit,
+  onUpdateInquiry,
 }) => {
+  const { formatMoney: formatUsd } = useCurrency();
   const [activeTab, setActiveTab] = useState<
-    'withdrawals' | 'kyc' | 'tickets' | 'analytics' | 'members'
+    'withdrawals' | 'deposits' | 'kyc' | 'tickets' | 'inquiries' | 'analytics' | 'members'
   >('withdrawals');
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [txCheckMap, setTxCheckMap] = useState<
+    Record<string, { verified: boolean; message: string; blockNumber?: number | null; explorerUrl?: string }>
+  >({});
   const [selectedWdIds, setSelectedWdIds] = useState<string[]>([]);
   const [selectedKycIds, setSelectedKycIds] = useState<string[]>([]);
   const [bulkWdNote, setBulkWdNote] = useState('');
   const [bulkKycNote, setBulkKycNote] = useState('');
   const [bulkBusy, setBulkBusy] = useState<'wd' | 'kyc' | null>(null);
+
+  const [wdSearch, setWdSearch] = useState('');
+  const [wdStatusFilter, setWdStatusFilter] = useState<'all' | 'pending' | 'completed' | 'rejected'>('all');
+  const [depSearch, setDepSearch] = useState('');
+  const [depStatusFilter, setDepStatusFilter] = useState<'all' | 'pending' | 'completed' | 'rejected'>('all');
+  const [depVerifiedOnly, setDepVerifiedOnly] = useState(false);
+  const [kycSearch, setKycSearch] = useState('');
+  const [kycStatusFilter, setKycStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [tkSearch, setTkSearch] = useState('');
+  const [tkStatusFilter, setTkStatusFilter] = useState<'all' | 'open' | 'in-review' | 'resolved'>('all');
+  const [inqSearch, setInqSearch] = useState('');
+  const [inqStatusFilter, setInqStatusFilter] = useState<'all' | 'new' | 'reviewed' | 'resolved'>('all');
 
   const [memberSearch, setMemberSearch] = useState('');
   const [memberStatusFilter, setMemberStatusFilter] = useState<'all' | 'frozen' | 'active'>('all');
@@ -137,6 +228,258 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     () => tickets.filter((t) => t.status !== 'Resolved'),
     [tickets]
   );
+  const pendingDeposits = useMemo(
+    () => deposits.filter((d) => d.status === 'Pending'),
+    [deposits]
+  );
+  const newInquiries = useMemo(
+    () => inquiries.filter((i) => i.status === 'New'),
+    [inquiries]
+  );
+
+  const filteredWithdrawals = useMemo(() => {
+    const q = wdSearch.trim().toLowerCase();
+    return withdrawals.filter((w) => {
+      if (wdStatusFilter === 'pending' && w.status !== 'Pending' && w.status !== 'Processing') return false;
+      if (wdStatusFilter === 'completed' && w.status !== 'Completed') return false;
+      if (wdStatusFilter === 'rejected' && w.status !== 'Rejected') return false;
+      if (!q) return true;
+      return (
+        w.memberName.toLowerCase().includes(q) ||
+        w.memberId.toLowerCase().includes(q) ||
+        w.memberEmail.toLowerCase().includes(q) ||
+        w.network.toLowerCase().includes(q) ||
+        w.address.toLowerCase().includes(q) ||
+        (w.reviewerNote || '').toLowerCase().includes(q)
+      );
+    });
+  }, [withdrawals, wdSearch, wdStatusFilter]);
+
+  const filteredPendingWithdrawals = useMemo(
+    () => filteredWithdrawals.filter((w) => w.status === 'Processing' || w.status === 'Pending'),
+    [filteredWithdrawals]
+  );
+
+  const filteredDeposits = useMemo(() => {
+    const q = depSearch.trim().toLowerCase();
+    return deposits.filter((d) => {
+      if (depStatusFilter === 'pending' && d.status !== 'Pending') return false;
+      if (depStatusFilter === 'completed' && d.status !== 'Completed') return false;
+      if (depStatusFilter === 'rejected' && d.status !== 'Rejected') return false;
+      if (depVerifiedOnly && !d.onChainVerified) return false;
+      if (!q) return true;
+      return (
+        d.memberName.toLowerCase().includes(q) ||
+        d.memberId.toLowerCase().includes(q) ||
+        d.memberEmail.toLowerCase().includes(q) ||
+        d.network.toLowerCase().includes(q) ||
+        d.txHash.toLowerCase().includes(q) ||
+        (d.invoiceId || '').toLowerCase().includes(q) ||
+        (d.reviewerNote || '').toLowerCase().includes(q)
+      );
+    });
+  }, [deposits, depSearch, depStatusFilter, depVerifiedOnly]);
+
+  const filteredKyc = useMemo(() => {
+    const q = kycSearch.trim().toLowerCase();
+    return kycSubmissions.filter((k) => {
+      if (kycStatusFilter === 'pending' && k.status !== 'Pending') return false;
+      if (kycStatusFilter === 'approved' && k.status !== 'Approved') return false;
+      if (kycStatusFilter === 'rejected' && k.status !== 'Rejected') return false;
+      if (!q) return true;
+      return (
+        k.legalName.toLowerCase().includes(q) ||
+        k.memberId.toLowerCase().includes(q) ||
+        k.email.toLowerCase().includes(q) ||
+        k.country.toLowerCase().includes(q) ||
+        k.documentType.toLowerCase().includes(q) ||
+        (k.aadhaarMasked || '').toLowerCase().includes(q) ||
+        (k.panNumber || '').toLowerCase().includes(q)
+      );
+    });
+  }, [kycSubmissions, kycSearch, kycStatusFilter]);
+
+  const filteredPendingKyc = useMemo(
+    () => filteredKyc.filter((k) => k.status === 'Pending'),
+    [filteredKyc]
+  );
+
+  const filteredTickets = useMemo(() => {
+    const q = tkSearch.trim().toLowerCase();
+    return tickets.filter((t) => {
+      if (tkStatusFilter === 'open' && t.status !== 'Open') return false;
+      if (tkStatusFilter === 'in-review' && t.status !== 'In Review') return false;
+      if (tkStatusFilter === 'resolved' && t.status !== 'Resolved') return false;
+      if (!q) return true;
+      return (
+        t.subject.toLowerCase().includes(q) ||
+        t.memberName.toLowerCase().includes(q) ||
+        t.memberId.toLowerCase().includes(q) ||
+        t.memberEmail.toLowerCase().includes(q) ||
+        t.category.toLowerCase().includes(q) ||
+        t.message.toLowerCase().includes(q)
+      );
+    });
+  }, [tickets, tkSearch, tkStatusFilter]);
+
+  const filteredInquiries = useMemo(() => {
+    const q = inqSearch.trim().toLowerCase();
+    return inquiries.filter((i) => {
+      if (inqStatusFilter === 'new' && i.status !== 'New') return false;
+      if (inqStatusFilter === 'reviewed' && i.status !== 'Reviewed') return false;
+      if (inqStatusFilter === 'resolved' && i.status !== 'Resolved') return false;
+      if (!q) return true;
+      return (
+        i.name.toLowerCase().includes(q) ||
+        i.email.toLowerCase().includes(q) ||
+        i.source.toLowerCase().includes(q) ||
+        i.message.toLowerCase().includes(q) ||
+        (i.adminNote || '').toLowerCase().includes(q)
+      );
+    });
+  }, [inquiries, inqSearch, inqStatusFilter]);
+
+  const dateStamp = new Date().toISOString().slice(0, 10);
+
+  const exportWithdrawalsCsv = () => {
+    downloadCsvFile(
+      `solis-vault-withdrawals-${dateStamp}.csv`,
+      ['ID', 'Member ID', 'Member Name', 'Email', 'Amount USD', 'Network', 'Address', 'Status', 'Date', 'Reviewer Note'],
+      filteredWithdrawals.map((w) => [
+        w.id,
+        w.memberId,
+        w.memberName,
+        w.memberEmail,
+        w.amount.toFixed(2),
+        w.network,
+        w.address,
+        w.status,
+        w.date,
+        w.reviewerNote || '',
+      ])
+    );
+  };
+
+  const exportDepositsCsv = () => {
+    downloadCsvFile(
+      `solis-vault-deposits-${dateStamp}.csv`,
+      ['ID', 'Member ID', 'Member Name', 'Email', 'Amount USD', 'Network', 'TX Hash', 'Invoice ID', 'On-Chain Verified', 'Block', 'Status', 'Date', 'Reviewer Note'],
+      filteredDeposits.map((d) => [
+        d.id,
+        d.memberId,
+        d.memberName,
+        d.memberEmail,
+        d.amount.toFixed(2),
+        d.network,
+        d.txHash,
+        d.invoiceId || '',
+        d.onChainVerified ? 'Yes' : 'No',
+        d.onChainBlock ?? '',
+        d.status,
+        d.date,
+        d.reviewerNote || '',
+      ])
+    );
+  };
+
+  const exportKycCsv = () => {
+    downloadCsvFile(
+      `solis-vault-kyc-${dateStamp}.csv`,
+      ['ID', 'Member ID', 'Legal Name', 'Email', 'Country', 'DOB', 'Document Type', 'Doc Last4', 'Aadhaar Masked', 'PAN', 'Status', 'Submitted At', 'Reviewer Note'],
+      filteredKyc.map((k) => [
+        k.id,
+        k.memberId,
+        k.legalName,
+        k.email,
+        k.country,
+        k.dateOfBirth,
+        k.documentType,
+        k.documentLast4,
+        k.aadhaarMasked || '',
+        k.panNumber || '',
+        k.status,
+        k.submittedAt,
+        k.reviewerNote || '',
+      ])
+    );
+  };
+
+  const exportTicketsCsv = () => {
+    downloadCsvFile(
+      `solis-vault-tickets-${dateStamp}.csv`,
+      ['ID', 'Member ID', 'Member Name', 'Email', 'Subject', 'Category', 'Priority', 'Status', 'Created At', 'Message', 'Reply'],
+      filteredTickets.map((t) => [
+        t.id,
+        t.memberId,
+        t.memberName,
+        t.memberEmail,
+        t.subject,
+        t.category,
+        t.priority,
+        t.status,
+        t.createdAt,
+        t.message,
+        t.reply || '',
+      ])
+    );
+  };
+
+  const exportInquiriesCsv = () => {
+    downloadCsvFile(
+      `solis-vault-inquiries-${dateStamp}.csv`,
+      ['ID', 'Name', 'Email', 'Source', 'Status', 'Submitted At', 'Message', 'Admin Note'],
+      filteredInquiries.map((i) => [
+        i.id,
+        i.name,
+        i.email,
+        i.source,
+        i.status,
+        i.createdAtLabel,
+        i.message,
+        i.adminNote || '',
+      ])
+    );
+  };
+
+  const exportMembersCsv = () => {
+    downloadCsvFile(
+      `solis-vault-members-${dateStamp}.csv`,
+      ['UID', 'Member ID', 'Full Name', 'Email', 'Role', 'Account Status', 'KYC Status', 'Frozen', 'Total Staked USD', 'Activation Wallet USD', 'Income Wallet USD', 'Total Earning USD', 'SLV Balance'],
+      filteredMembers.map((m) => [
+        m.uid,
+        m.memberId,
+        m.fullName,
+        m.email,
+        m.roleLabel,
+        m.accountStatus,
+        m.kycStatus,
+        m.isFrozen ? 'Yes' : 'No',
+        m.totalStaked.toFixed(2),
+        m.activationWallet.toFixed(2),
+        m.incomeWallet.toFixed(2),
+        m.totalEarning.toFixed(2),
+        m.slvBalance.toFixed(4),
+      ])
+    );
+  };
+
+  const handleCheckDepositOnChain = async (dep: AdminDepositRecord) => {
+    setBusyId(`chk-${dep.id}`);
+    try {
+      const res = await fetch(
+        `/api/verify-tx?network=${encodeURIComponent(dep.network)}&txHash=${encodeURIComponent(dep.txHash)}`
+      );
+      const data = await res.json();
+      setTxCheckMap((prev) => ({ ...prev, [dep.id]: data }));
+    } catch {
+      setTxCheckMap((prev) => ({
+        ...prev,
+        [dep.id]: { verified: false, message: 'Blockchain API unavailable.' },
+      }));
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const filteredMembers = useMemo(() => {
     const q = memberSearch.trim().toLowerCase();
@@ -254,8 +597,10 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     );
   };
 
-  const selectedWithdrawals = pendingWithdrawals.filter((w) => selectedWdIds.includes(w.id));
-  const selectedKycs = pendingKyc.filter((k) => selectedKycIds.includes(k.id));
+  const selectedWithdrawals = filteredPendingWithdrawals.filter((w) =>
+    selectedWdIds.includes(w.id)
+  );
+  const selectedKycs = filteredPendingKyc.filter((k) => selectedKycIds.includes(k.id));
 
   const runBulkWithdrawals = async (decision: 'Completed' | 'Rejected') => {
     if (selectedWithdrawals.length === 0 || bulkBusy) return;
@@ -321,7 +666,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             {formatUsd(analytics.totalStakedTvl)}
           </div>
           <div className="text-[11px] text-[var(--sv-text-subtle)] mt-1">
-            {analytics.activeMembers}/{analytics.totalMembers} active members
+            {analytics.activeMembers}/{counts?.totalMembers ?? analytics.totalMembers} active members
           </div>
         </div>
         <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-4">
@@ -329,7 +674,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             PENDING WITHDRAWALS
           </div>
           <div className="text-xl font-bold font-mono-tabular text-[var(--sv-text-primary)] mt-1">
-            {pendingWithdrawals.length} · {formatUsd(pendingWdUsd)}
+            {counts?.pendingWithdrawals ?? pendingWithdrawals.length} · {formatUsd(pendingWdUsd)}
           </div>
           <div className="text-[11px] text-[var(--sv-text-subtle)] mt-1">
             Est. Fee Revenue: {formatUsd(analytics.estWithdrawalFeeRevenue)}
@@ -340,7 +685,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             PENDING KYC REVIEWS
           </div>
           <div className="text-xl font-bold font-mono-tabular text-[var(--sv-accent-text)] mt-1">
-            {pendingKyc.length} awaiting approval
+            {counts?.pendingKyc ?? pendingKyc.length} awaiting approval
           </div>
           <div className="text-[11px] text-[var(--sv-text-subtle)] mt-1">
             {analytics.kycApprovedMembers} verified members
@@ -351,16 +696,16 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             ACTIVE SUPPORT TICKETS
           </div>
           <div className="text-xl font-bold font-mono-tabular text-sky-700 dark:text-sky-400 mt-1">
-            {openTickets.length} open / in review
+            {counts?.openTickets ?? openTickets.length} open / in review
           </div>
           <div className="text-[11px] text-[var(--sv-text-subtle)] mt-1">
-            {tickets.length} total tickets logged
+            {tickets.length} loaded tickets
           </div>
         </div>
       </div>
 
       {/* Queue & Analytics Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-[var(--sv-surface)] border border-[var(--sv-border)] w-fit">
+      <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[var(--sv-surface)] border border-[var(--sv-border)] w-full max-w-full overflow-x-auto">
         <button
           type="button"
           onClick={() => setActiveTab('withdrawals')}
@@ -371,7 +716,20 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           }`}
         >
           <HandCoins className="w-3.5 h-3.5" />
-          <span>Withdrawals ({pendingWithdrawals.length})</span>
+          <span>Withdrawals ({counts?.pendingWithdrawals ?? pendingWithdrawals.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('deposits')}
+          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+            activeTab === 'deposits'
+              ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-bold'
+              : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-primary)]'
+          }`}
+        >
+          <ArrowDownCircle className="w-3.5 h-3.5" />
+          <span>Deposits ({counts?.pendingDeposits ?? pendingDeposits.length})</span>
         </button>
 
         <button
@@ -384,7 +742,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           }`}
         >
           <FileCheck2 className="w-3.5 h-3.5" />
-          <span>KYC Queue ({pendingKyc.length})</span>
+          <span>KYC Queue ({counts?.pendingKyc ?? pendingKyc.length})</span>
         </button>
 
         <button
@@ -397,7 +755,20 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           }`}
         >
           <Headphones className="w-3.5 h-3.5" />
-          <span>Support Tickets ({openTickets.length})</span>
+          <span>Support Tickets ({counts?.openTickets ?? openTickets.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('inquiries')}
+          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+            activeTab === 'inquiries'
+              ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-bold'
+              : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-primary)]'
+          }`}
+        >
+          <Mail className="w-3.5 h-3.5" />
+          <span>Inquiries ({counts?.newInquiries ?? newInquiries.length})</span>
         </button>
 
         <button
@@ -428,36 +799,91 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           }`}
         >
           <UserCog className="w-3.5 h-3.5" />
-          <span>Members &amp; Controls ({members.length})</span>
+          <span>Members &amp; Controls ({counts?.totalMembers ?? members.length})</span>
         </button>
       </div>
 
-      {/* Tab 1: Withdrawals (with Bulk Approval Controls) */}
+      {/* Tab 1: Withdrawals (with Search, Filters, CSV Export & Bulk Approval) */}
       {activeTab === 'withdrawals' && (
         <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl overflow-hidden">
-          {pendingWithdrawals.length > 0 && (
+          <div className="p-4 border-b border-[var(--sv-border-subtle)] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+              <div className="relative flex-1 min-w-[200px] max-w-sm">
+                <Search className="w-3.5 h-3.5 text-[var(--sv-text-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search member, email, network, address..."
+                  value={wdSearch}
+                  onChange={(e) => setWdSearch(e.target.value)}
+                  className="w-full bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg pl-8 pr-7 py-2 text-xs text-[var(--sv-text-primary)] outline-hidden"
+                />
+                {wdSearch && (
+                  <button
+                    type="button"
+                    aria-label="Clear withdrawal search"
+                    onClick={() => setWdSearch('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--sv-text-subtle)] hover:text-[var(--sv-text-primary)] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[var(--sv-input)] border border-[var(--sv-border)]">
+                {(['all', 'pending', 'completed', 'rejected'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setWdStatusFilter(f)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize cursor-pointer ${
+                      wdStatusFilter === f
+                        ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
+                        : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-primary)]'
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[11px] font-mono-tabular text-[var(--sv-text-subtle)]">
+                {filteredWithdrawals.length}/{withdrawals.length}
+              </span>
+              <button
+                type="button"
+                disabled={filteredWithdrawals.length === 0}
+                onClick={exportWithdrawalsCsv}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-40 border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-text-primary)] cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[var(--sv-accent-text)]" />
+                <span>CSV</span>
+              </button>
+            </div>
+          </div>
+
+          {filteredPendingWithdrawals.length > 0 && (
             <div className="p-4 border-b border-[var(--sv-border-subtle)] bg-[var(--sv-surface-elevated)]/50 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() =>
                     setSelectedWdIds(
-                      selectedWithdrawals.length === pendingWithdrawals.length
+                      selectedWithdrawals.length === filteredPendingWithdrawals.length
                         ? []
-                        : pendingWithdrawals.map((w) => w.id)
+                        : filteredPendingWithdrawals.map((w) => w.id)
                     )
                   }
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--sv-surface)] border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-text-primary)] cursor-pointer"
                 >
-                  {selectedWithdrawals.length === pendingWithdrawals.length ? (
+                  {selectedWithdrawals.length === filteredPendingWithdrawals.length ? (
                     <CheckSquare className="w-3.5 h-3.5 text-[var(--sv-accent-text)]" />
                   ) : (
                     <Square className="w-3.5 h-3.5 text-[var(--sv-text-muted)]" />
                   )}
                   <span>
-                    {selectedWithdrawals.length === pendingWithdrawals.length
+                    {selectedWithdrawals.length === filteredPendingWithdrawals.length
                       ? 'Deselect All'
-                      : `Select All Pending (${pendingWithdrawals.length})`}
+                      : `Select Visible Pending (${filteredPendingWithdrawals.length})`}
                   </span>
                 </button>
                 <span className="text-xs font-mono-tabular text-[var(--sv-text-muted)]">
@@ -502,13 +928,29 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             </div>
           )}
 
-          {withdrawals.length === 0 ? (
-            <div className="p-12 text-center text-xs text-[var(--sv-text-muted)]">
-              No member withdrawal requests in the queue yet.
+          {filteredWithdrawals.length === 0 ? (
+            <div className="p-12 text-center space-y-2 text-xs text-[var(--sv-text-muted)]">
+              <p>
+                {withdrawals.length === 0
+                  ? 'No member withdrawal requests in the queue yet.'
+                  : 'No withdrawal requests match your search or status filter.'}
+              </p>
+              {(wdSearch || wdStatusFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWdSearch('');
+                    setWdStatusFilter('all');
+                  }}
+                  className="text-[var(--sv-accent-text)] font-semibold hover:underline cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              )}
             </div>
           ) : (
             <div className="divide-y divide-[var(--sv-border-subtle)]">
-              {withdrawals.map((wd) => {
+              {filteredWithdrawals.map((wd) => {
                 const isPending = wd.status === 'Processing' || wd.status === 'Pending';
                 const noteVal = notes[wd.id] ?? wd.reviewerNote ?? '';
                 const isSelected = selectedWdIds.includes(wd.id);
@@ -602,35 +1044,105 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               })}
             </div>
           )}
+          {hasMore?.withdrawals && onLoadMore && (
+            <div className="px-5 py-3 border-t border-[var(--sv-border-subtle)] bg-[var(--sv-table-head)] flex items-center justify-between gap-3">
+              <span className="text-[11px] text-[var(--sv-text-muted)]">
+                Showing {withdrawals.length} loaded withdrawal request(s)
+              </span>
+              <button
+                type="button"
+                onClick={() => void onLoadMore('withdrawals')}
+                disabled={loadingMore?.withdrawals}
+                className="px-3.5 py-1.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-50 border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-text-primary)] cursor-pointer"
+              >
+                {loadingMore?.withdrawals ? 'Loading...' : 'Load More Withdrawals'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Tab 2: KYC Queue (with Bulk Approval Controls) */}
+      {/* Tab 2: KYC Queue (with Search, Filters, CSV Export & Bulk Approval) */}
       {activeTab === 'kyc' && (
         <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl overflow-hidden">
-          {pendingKyc.length > 0 && (
+          <div className="p-4 border-b border-[var(--sv-border-subtle)] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+              <div className="relative flex-1 min-w-[200px] max-w-sm">
+                <Search className="w-3.5 h-3.5 text-[var(--sv-text-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search legal name, ID, email, country, doc..."
+                  value={kycSearch}
+                  onChange={(e) => setKycSearch(e.target.value)}
+                  className="w-full bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg pl-8 pr-7 py-2 text-xs text-[var(--sv-text-primary)] outline-hidden"
+                />
+                {kycSearch && (
+                  <button
+                    type="button"
+                    aria-label="Clear KYC search"
+                    onClick={() => setKycSearch('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--sv-text-subtle)] hover:text-[var(--sv-text-primary)] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[var(--sv-input)] border border-[var(--sv-border)]">
+                {(['all', 'pending', 'approved', 'rejected'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setKycStatusFilter(f)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize cursor-pointer ${
+                      kycStatusFilter === f
+                        ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
+                        : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-primary)]'
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[11px] font-mono-tabular text-[var(--sv-text-subtle)]">
+                {filteredKyc.length}/{kycSubmissions.length}
+              </span>
+              <button
+                type="button"
+                disabled={filteredKyc.length === 0}
+                onClick={exportKycCsv}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-40 border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-text-primary)] cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[var(--sv-accent-text)]" />
+                <span>CSV</span>
+              </button>
+            </div>
+          </div>
+
+          {filteredPendingKyc.length > 0 && (
             <div className="p-4 border-b border-[var(--sv-border-subtle)] bg-[var(--sv-surface-elevated)]/50 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() =>
                     setSelectedKycIds(
-                      selectedKycs.length === pendingKyc.length
+                      selectedKycs.length === filteredPendingKyc.length
                         ? []
-                        : pendingKyc.map((k) => k.id)
+                        : filteredPendingKyc.map((k) => k.id)
                     )
                   }
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--sv-surface)] border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-text-primary)] cursor-pointer"
                 >
-                  {selectedKycs.length === pendingKyc.length ? (
+                  {selectedKycs.length === filteredPendingKyc.length ? (
                     <CheckSquare className="w-3.5 h-3.5 text-[var(--sv-accent-text)]" />
                   ) : (
                     <Square className="w-3.5 h-3.5 text-[var(--sv-text-muted)]" />
                   )}
                   <span>
-                    {selectedKycs.length === pendingKyc.length
+                    {selectedKycs.length === filteredPendingKyc.length
                       ? 'Deselect All'
-                      : `Select All Pending (${pendingKyc.length})`}
+                      : `Select Visible Pending (${filteredPendingKyc.length})`}
                   </span>
                 </button>
                 <span className="text-xs font-mono-tabular text-[var(--sv-text-muted)]">
@@ -672,13 +1184,29 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             </div>
           )}
 
-          {kycSubmissions.length === 0 ? (
-            <div className="p-12 text-center text-xs text-[var(--sv-text-muted)]">
-              No member KYC submissions received yet.
+          {filteredKyc.length === 0 ? (
+            <div className="p-12 text-center space-y-2 text-xs text-[var(--sv-text-muted)]">
+              <p>
+                {kycSubmissions.length === 0
+                  ? 'No member KYC submissions received yet.'
+                  : 'No KYC submissions match your search or status filter.'}
+              </p>
+              {(kycSearch || kycStatusFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKycSearch('');
+                    setKycStatusFilter('all');
+                  }}
+                  className="text-[var(--sv-accent-text)] font-semibold hover:underline cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              )}
             </div>
           ) : (
             <div className="divide-y divide-[var(--sv-border-subtle)]">
-              {kycSubmissions.map((item) => {
+              {filteredKyc.map((item) => {
                 const noteVal = notes[item.id] ?? item.reviewerNote ?? '';
                 const isPending = item.status === 'Pending';
                 const isSelected = selectedKycIds.includes(item.id);
@@ -800,19 +1328,112 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               })}
             </div>
           )}
+          {hasMore?.kyc && onLoadMore && (
+            <div className="px-5 py-3 border-t border-[var(--sv-border-subtle)] bg-[var(--sv-table-head)] flex items-center justify-between gap-3">
+              <span className="text-[11px] text-[var(--sv-text-muted)]">
+                Showing {kycSubmissions.length} loaded KYC packet(s)
+              </span>
+              <button
+                type="button"
+                onClick={() => void onLoadMore('kyc')}
+                disabled={loadingMore?.kyc}
+                className="px-3.5 py-1.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-50 border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-text-primary)] cursor-pointer"
+              >
+                {loadingMore?.kyc ? 'Loading...' : 'Load More KYC'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Tab 3: Support Tickets */}
+      {/* Tab 3: Support Tickets (with Search, Filters & CSV Export) */}
       {activeTab === 'tickets' && (
         <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl overflow-hidden">
-          {tickets.length === 0 ? (
-            <div className="p-12 text-center text-xs text-[var(--sv-text-muted)]">
-              No support tickets submitted yet.
+          <div className="p-4 border-b border-[var(--sv-border-subtle)] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+              <div className="relative flex-1 min-w-[200px] max-w-sm">
+                <Search className="w-3.5 h-3.5 text-[var(--sv-text-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search subject, member, category, message..."
+                  value={tkSearch}
+                  onChange={(e) => setTkSearch(e.target.value)}
+                  className="w-full bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg pl-8 pr-7 py-2 text-xs text-[var(--sv-text-primary)] outline-hidden"
+                />
+                {tkSearch && (
+                  <button
+                    type="button"
+                    aria-label="Clear ticket search"
+                    onClick={() => setTkSearch('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--sv-text-subtle)] hover:text-[var(--sv-text-primary)] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[var(--sv-input)] border border-[var(--sv-border)]">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'open', label: 'Open' },
+                    { id: 'in-review', label: 'In Review' },
+                    { id: 'resolved', label: 'Resolved' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setTkStatusFilter(f.id)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                      tkStatusFilter === f.id
+                        ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
+                        : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-primary)]'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[11px] font-mono-tabular text-[var(--sv-text-subtle)]">
+                {filteredTickets.length}/{tickets.length}
+              </span>
+              <button
+                type="button"
+                disabled={filteredTickets.length === 0}
+                onClick={exportTicketsCsv}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-40 border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-text-primary)] cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[var(--sv-accent-text)]" />
+                <span>CSV</span>
+              </button>
+            </div>
+          </div>
+
+          {filteredTickets.length === 0 ? (
+            <div className="p-12 text-center space-y-2 text-xs text-[var(--sv-text-muted)]">
+              <p>
+                {tickets.length === 0
+                  ? 'No support tickets submitted yet.'
+                  : 'No support tickets match your search or status filter.'}
+              </p>
+              {(tkSearch || tkStatusFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTkSearch('');
+                    setTkStatusFilter('all');
+                  }}
+                  className="text-[var(--sv-accent-text)] font-semibold hover:underline cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              )}
             </div>
           ) : (
             <div className="divide-y divide-[var(--sv-border-subtle)]">
-              {tickets.map((tk) => {
+              {filteredTickets.map((tk) => {
                 const replyVal = notes[tk.id] ?? tk.reply ?? '';
                 return (
                   <div key={tk.id} className="p-5 space-y-3">
@@ -881,6 +1502,21 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   </div>
                 );
               })}
+            </div>
+          )}
+          {hasMore?.tickets && onLoadMore && (
+            <div className="px-5 py-3 border-t border-[var(--sv-border-subtle)] bg-[var(--sv-table-head)] flex items-center justify-between gap-3">
+              <span className="text-[11px] text-[var(--sv-text-muted)]">
+                Showing {tickets.length} loaded ticket(s)
+              </span>
+              <button
+                type="button"
+                onClick={() => void onLoadMore('tickets')}
+                disabled={loadingMore?.tickets}
+                className="px-3.5 py-1.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-50 border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-text-primary)] cursor-pointer"
+              >
+                {loadingMore?.tickets ? 'Loading...' : 'Load More Tickets'}
+              </button>
             </div>
           )}
         </div>
@@ -1046,24 +1682,45 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   placeholder="Search member name, ID, email, or role..."
                   value={memberSearch}
                   onChange={(e) => setMemberSearch(e.target.value)}
-                  className="w-full bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg pl-8 pr-3 py-2 text-xs text-[var(--sv-text-primary)] outline-hidden"
+                  className="w-full bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg pl-8 pr-7 py-2 text-xs text-[var(--sv-text-primary)] outline-hidden"
                 />
-              </div>
-              <div className="flex items-center gap-1 p-1 rounded-lg bg-[var(--sv-input)] border border-[var(--sv-border)]">
-                {(['all', 'active', 'frozen'] as const).map((f) => (
+                {memberSearch && (
                   <button
-                    key={f}
                     type="button"
-                    onClick={() => setMemberStatusFilter(f)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize cursor-pointer ${
-                      memberStatusFilter === f
-                        ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
-                        : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-primary)]'
-                    }`}
+                    aria-label="Clear member search"
+                    onClick={() => setMemberSearch('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--sv-text-subtle)] hover:text-[var(--sv-text-primary)] cursor-pointer"
                   >
-                    {f}
+                    <X className="w-3.5 h-3.5" />
                   </button>
-                ))}
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1 p-1 rounded-lg bg-[var(--sv-input)] border border-[var(--sv-border)]">
+                  {(['all', 'active', 'frozen'] as const).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setMemberStatusFilter(f)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize cursor-pointer ${
+                        memberStatusFilter === f
+                          ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
+                          : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-primary)]'
+                      }`}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  disabled={filteredMembers.length === 0}
+                  onClick={exportMembersCsv}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-40 border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-text-primary)] cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-[var(--sv-accent-text)]" />
+                  <span>CSV</span>
+                </button>
               </div>
             </div>
 
@@ -1142,6 +1799,21 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 </tbody>
               </table>
             </div>
+            {hasMore?.members && onLoadMore && (
+              <div className="px-5 py-3 border-t border-[var(--sv-border-subtle)] bg-[var(--sv-table-head)] flex items-center justify-between gap-3">
+                <span className="text-[11px] text-[var(--sv-text-muted)]">
+                  Showing {members.length} of {counts?.totalMembers ?? members.length} member(s)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void onLoadMore('members')}
+                  disabled={loadingMore?.members}
+                  className="px-3.5 py-1.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-50 border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-text-primary)] cursor-pointer"
+                >
+                  {loadingMore?.members ? 'Loading...' : 'Load More Members'}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Selected Member Controls */}
@@ -1439,6 +2111,435 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               </>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Tab: Deposits Approval Queue */}
+      {activeTab === 'deposits' && (
+        <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl overflow-hidden">
+          <div className="p-4 border-b border-[var(--sv-border-subtle)] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+              <div className="relative flex-1 min-w-[200px] max-w-sm">
+                <Search className="w-3.5 h-3.5 text-[var(--sv-text-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search member, TX hash, invoice ID, network..."
+                  value={depSearch}
+                  onChange={(e) => setDepSearch(e.target.value)}
+                  className="w-full bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg pl-8 pr-7 py-2 text-xs text-[var(--sv-text-primary)] outline-hidden"
+                />
+                {depSearch && (
+                  <button
+                    type="button"
+                    aria-label="Clear deposit search"
+                    onClick={() => setDepSearch('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--sv-text-subtle)] hover:text-[var(--sv-text-primary)] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[var(--sv-input)] border border-[var(--sv-border)]">
+                {(['all', 'pending', 'completed', 'rejected'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setDepStatusFilter(f)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize cursor-pointer ${
+                      depStatusFilter === f
+                        ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
+                        : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-primary)]'
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setDepVerifiedOnly((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                  depVerifiedOnly
+                    ? 'bg-sky-500/15 border-sky-500/40 text-sky-700 dark:text-sky-300'
+                    : 'bg-[var(--sv-input)] border-[var(--sv-border)] text-[var(--sv-text-muted)] hover:text-[var(--sv-text-primary)]'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>On-Chain Verified</span>
+              </button>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[11px] font-mono-tabular text-[var(--sv-text-subtle)]">
+                {filteredDeposits.length}/{deposits.length}
+              </span>
+              <button
+                type="button"
+                disabled={filteredDeposits.length === 0}
+                onClick={exportDepositsCsv}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-40 border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-text-primary)] cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[var(--sv-accent-text)]" />
+                <span>CSV</span>
+              </button>
+            </div>
+          </div>
+
+          {filteredDeposits.length === 0 ? (
+            <div className="p-10 text-center space-y-2 text-xs text-[var(--sv-text-muted)]">
+              <p>
+                {deposits.length === 0
+                  ? 'No deposit verification requests submitted yet.'
+                  : 'No deposit requests match your search or filters.'}
+              </p>
+              {(depSearch || depStatusFilter !== 'all' || depVerifiedOnly) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDepSearch('');
+                    setDepStatusFilter('all');
+                    setDepVerifiedOnly(false);
+                  }}
+                  className="text-[var(--sv-accent-text)] font-semibold hover:underline cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="divide-y divide-[var(--sv-border-subtle)]">
+              {filteredDeposits.map((dep) => {
+                const check = txCheckMap[dep.id];
+                const draftNote = notes[`dep-${dep.id}`] ?? dep.reviewerNote ?? '';
+                const isPending = dep.status === 'Pending';
+                return (
+                  <div key={dep.id} className="p-4 sm:p-5 space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-[var(--sv-text-primary)]">
+                            {dep.memberName}
+                          </span>
+                          <span className="text-[11px] font-mono-tabular text-[var(--sv-accent-text)]">
+                            {dep.memberId}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                              dep.status === 'Completed'
+                                ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-400'
+                                : dep.status === 'Rejected'
+                                ? 'bg-red-500/10 border-red-500/25 text-red-700 dark:text-red-400'
+                                : 'bg-amber-500/10 border-amber-500/25 text-amber-800 dark:text-amber-300'
+                            }`}
+                          >
+                            {dep.status}
+                          </span>
+                          {dep.onChainVerified && (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-sky-500/10 border border-sky-500/25 text-sky-700 dark:text-sky-400">
+                              On-Chain Confirmed{dep.onChainBlock ? ` #${dep.onChainBlock}` : ''}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-[var(--sv-text-muted)]">
+                          {dep.memberEmail} · {dep.network} · {dep.date}
+                          {dep.invoiceId ? ` · Invoice ${dep.invoiceId}` : ''}
+                        </div>
+                        <div className="text-[11px] font-mono-tabular text-[var(--sv-text-secondary)] break-all">
+                          TX: {dep.txHash}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-base font-bold font-mono-tabular text-emerald-700 dark:text-emerald-400">
+                          +{formatUsd(dep.amount)}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busyId === `chk-${dep.id}`}
+                          onClick={() => handleCheckDepositOnChain(dep)}
+                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                        >
+                          <RefreshCw
+                            className={`w-3 h-3 ${busyId === `chk-${dep.id}` ? 'animate-spin' : ''}`}
+                          />
+                          <span>{busyId === `chk-${dep.id}` ? 'Checking...' : 'Check On-Chain'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {check && (
+                      <div
+                        className={`p-2.5 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                          check.verified
+                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300'
+                        }`}
+                      >
+                        <span>{check.message}</span>
+                        {check.explorerUrl && (
+                          <a
+                            href={check.explorerUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 underline font-semibold"
+                          >
+                            <span>Explorer</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
+                    )}
+
+                    {isPending && onDecideDeposit && (
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          placeholder="Reviewer note (optional)..."
+                          value={draftNote}
+                          onChange={(e) =>
+                            setNotes((prev) => ({ ...prev, [`dep-${dep.id}`]: e.target.value }))
+                          }
+                          className="flex-1 bg-[var(--sv-input)] border border-[var(--sv-border)] rounded-lg px-3 py-2 text-xs text-[var(--sv-text-primary)] outline-hidden"
+                        />
+                        <button
+                          type="button"
+                          disabled={busyId === `dep-${dep.id}`}
+                          onClick={async () => {
+                            setBusyId(`dep-${dep.id}`);
+                            try {
+                              await onDecideDeposit(
+                                dep,
+                                'Completed',
+                                draftNote,
+                                check
+                                  ? {
+                                      verified: check.verified,
+                                      blockNumber: check.blockNumber ?? null,
+                                    }
+                                  : undefined
+                              );
+                            } finally {
+                              setBusyId(null);
+                            }
+                          }}
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Approve &amp; Credit</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === `dep-${dep.id}`}
+                          onClick={async () => {
+                            setBusyId(`dep-${dep.id}`);
+                            try {
+                              await onDecideDeposit(dep, 'Rejected', draftNote);
+                            } finally {
+                              setBusyId(null);
+                            }
+                          }}
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Reject</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {hasMore?.deposits && onLoadMore && (
+            <div className="px-5 py-3 border-t border-[var(--sv-border-subtle)] bg-[var(--sv-table-head)] flex items-center justify-between gap-3">
+              <span className="text-[11px] text-[var(--sv-text-muted)]">
+                Showing {deposits.length} loaded deposit request(s)
+              </span>
+              <button
+                type="button"
+                onClick={() => void onLoadMore('deposits')}
+                disabled={loadingMore?.deposits}
+                className="px-3.5 py-1.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-50 border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-text-primary)] cursor-pointer"
+              >
+                {loadingMore?.deposits ? 'Loading...' : 'Load More Deposits'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab: Public Contact Us Inquiries */}
+      {activeTab === 'inquiries' && (
+        <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl overflow-hidden">
+          <div className="p-4 border-b border-[var(--sv-border-subtle)] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+              <div className="relative flex-1 min-w-[200px] max-w-sm">
+                <Search className="w-3.5 h-3.5 text-[var(--sv-text-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search name, email, source, message..."
+                  value={inqSearch}
+                  onChange={(e) => setInqSearch(e.target.value)}
+                  className="w-full bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg pl-8 pr-7 py-2 text-xs text-[var(--sv-text-primary)] outline-hidden"
+                />
+                {inqSearch && (
+                  <button
+                    type="button"
+                    aria-label="Clear inquiry search"
+                    onClick={() => setInqSearch('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--sv-text-subtle)] hover:text-[var(--sv-text-primary)] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[var(--sv-input)] border border-[var(--sv-border)]">
+                {(['all', 'new', 'reviewed', 'resolved'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setInqStatusFilter(f)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize cursor-pointer ${
+                      inqStatusFilter === f
+                        ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
+                        : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-primary)]'
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[11px] font-mono-tabular text-[var(--sv-text-subtle)]">
+                {filteredInquiries.length}/{inquiries.length}
+              </span>
+              <button
+                type="button"
+                disabled={filteredInquiries.length === 0}
+                onClick={exportInquiriesCsv}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-40 border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-text-primary)] cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[var(--sv-accent-text)]" />
+                <span>CSV</span>
+              </button>
+            </div>
+          </div>
+
+          {filteredInquiries.length === 0 ? (
+            <div className="p-10 text-center space-y-2 text-xs text-[var(--sv-text-muted)]">
+              <p>
+                {inquiries.length === 0
+                  ? 'No public Contact Us inquiries submitted yet.'
+                  : 'No public inquiries match your search or status filter.'}
+              </p>
+              {(inqSearch || inqStatusFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInqSearch('');
+                    setInqStatusFilter('all');
+                  }}
+                  className="text-[var(--sv-accent-text)] font-semibold hover:underline cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="divide-y divide-[var(--sv-border-subtle)]">
+              {filteredInquiries.map((inq) => {
+                const draftNote = notes[`inq-${inq.id}`] ?? inq.adminNote ?? '';
+                return (
+                  <div key={inq.id} className="p-4 sm:p-5 space-y-2.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-[var(--sv-text-primary)]">
+                            {inq.name}
+                          </span>
+                          <span className="text-xs text-[var(--sv-accent-text)]">{inq.email}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                              inq.status === 'Resolved'
+                                ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-400'
+                                : inq.status === 'Reviewed'
+                                ? 'bg-sky-500/10 border-sky-500/25 text-sky-700 dark:text-sky-400'
+                                : 'bg-amber-500/10 border-amber-500/25 text-amber-800 dark:text-amber-300'
+                            }`}
+                          >
+                            {inq.status}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[var(--sv-text-subtle)] mt-0.5">
+                          {inq.source} · {inq.createdAtLabel}
+                        </div>
+                      </div>
+                    </div>
+                    <p className="text-xs text-[var(--sv-text-secondary)] whitespace-pre-wrap bg-[var(--sv-input)] border border-[var(--sv-border)] rounded-lg p-3">
+                      {inq.message}
+                    </p>
+                    {onUpdateInquiry && (
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          placeholder="Internal follow-up note..."
+                          value={draftNote}
+                          onChange={(e) =>
+                            setNotes((prev) => ({ ...prev, [`inq-${inq.id}`]: e.target.value }))
+                          }
+                          className="flex-1 bg-[var(--sv-input)] border border-[var(--sv-border)] rounded-lg px-3 py-2 text-xs text-[var(--sv-text-primary)] outline-hidden"
+                        />
+                        <button
+                          type="button"
+                          disabled={busyId === `inq-${inq.id}`}
+                          onClick={async () => {
+                            setBusyId(`inq-${inq.id}`);
+                            try {
+                              await onUpdateInquiry(inq, 'Reviewed', draftNote);
+                            } finally {
+                              setBusyId(null);
+                            }
+                          }}
+                          className="px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                        >
+                          Mark Reviewed
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === `inq-${inq.id}`}
+                          onClick={async () => {
+                            setBusyId(`inq-${inq.id}`);
+                            try {
+                              await onUpdateInquiry(inq, 'Resolved', draftNote);
+                            } finally {
+                              setBusyId(null);
+                            }
+                          }}
+                          className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                        >
+                          Mark Resolved
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {hasMore?.inquiries && onLoadMore && (
+            <div className="px-5 py-3 border-t border-[var(--sv-border-subtle)] bg-[var(--sv-table-head)] flex items-center justify-between gap-3">
+              <span className="text-[11px] text-[var(--sv-text-muted)]">
+                Showing {inquiries.length} loaded inquiry item(s)
+              </span>
+              <button
+                type="button"
+                onClick={() => void onLoadMore('inquiries')}
+                disabled={loadingMore?.inquiries}
+                className="px-3.5 py-1.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-50 border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-text-primary)] cursor-pointer"
+              >
+                {loadingMore?.inquiries ? 'Loading...' : 'Load More Inquiries'}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

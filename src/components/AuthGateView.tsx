@@ -51,6 +51,7 @@ interface AuthGateViewProps {
   ) => Promise<void>;
   onEmailAuth: (payload: EmailAuthPayload) => Promise<void>;
   onPasswordReset: (email: string) => Promise<void>;
+  onOpenPortal?: () => void;
 }
 
 export const AuthGateView: React.FC<AuthGateViewProps> = ({
@@ -61,6 +62,7 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
   onGoogleSignIn,
   onEmailAuth,
   onPasswordReset,
+  onOpenPortal,
 }) => {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
@@ -173,6 +175,15 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2.5">
+          {onOpenPortal && (
+            <button
+              type="button"
+              onClick={onOpenPortal}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--sv-border)] bg-[var(--sv-surface)] hover:bg-[var(--sv-surface-hover)] text-[var(--sv-text-primary)] transition-colors cursor-pointer"
+            >
+              ← Back to Solis Vault Home
+            </button>
+          )}
           <ThemeSwitcher />
           <span className="px-2.5 py-1 text-[11px] font-semibold tracking-wider text-sky-700 dark:text-[#60A5FA] bg-sky-500/10 border border-sky-600/30 dark:border-[#1E3A6D] rounded-full">
             CRM PORTAL
@@ -494,6 +505,17 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
                 {mode === 'login' ? 'Sign In with Google' : 'Sign Up with Google'}
               </span>
             </button>
+
+            {onOpenPortal && (
+              <button
+                type="button"
+                onClick={onOpenPortal}
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <ArrowRight className="w-3.5 h-3.5" />
+                <span>Explore Solis Vault Ecosystem</span>
+              </button>
+            )}
 
             {/* Collapsible Native App & Firebase Auth Troubleshooter */}
             <div className="pt-2 border-t border-[var(--sv-border-subtle)] space-y-3">

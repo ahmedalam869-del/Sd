@@ -1,9 +1,11 @@
 export type NavSectionId =
   | 'dashboard'
+  | 'customer-portal'
   | 'staking'
   | 'live-markets'
   | 'ai-advisor'
   | 'deposit'
+  | 'crypto-gateway'
   | 'withdrawals'
   | 'transfer'
   | 'transactions'
@@ -127,6 +129,48 @@ export interface AdminSupportTicket extends SupportTicket {
   memberId: string;
   memberName: string;
   memberEmail: string;
+}
+
+export interface AdminDepositRecord {
+  id: string;
+  ownerId: string;
+  memberId: string;
+  memberName: string;
+  memberEmail: string;
+  amount: number;
+  network: string;
+  txHash: string;
+  invoiceId?: string;
+  status: 'Pending' | 'Completed' | 'Rejected';
+  onChainVerified?: boolean;
+  onChainBlock?: number | null;
+  reviewerNote?: string;
+  date: string;
+}
+
+export interface GatewayInvoiceRecord {
+  id: string;
+  ownerId: string;
+  memberId: string;
+  orderId: string;
+  amount: number;
+  network: 'TRC20' | 'BEP20' | 'ERC20';
+  address: string;
+  status: 'Pending' | 'Submitted' | 'Paid' | 'Expired' | 'Cancelled';
+  txHash?: string;
+  createdAtLabel: string;
+  expiresAtLabel: string;
+}
+
+export interface PublicInquiryRecord {
+  id: string;
+  name: string;
+  email: string;
+  message: string;
+  source: string;
+  status: 'New' | 'Reviewed' | 'Resolved';
+  adminNote?: string;
+  createdAtLabel: string;
 }
 
 export interface KycSubmission {

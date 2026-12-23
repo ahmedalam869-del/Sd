@@ -183,3 +183,38 @@ html[data-theme="royal"] {
   animation: svCheckPop 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes svFloatCoin {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+.sv-float-coin {
+  animation: svFloatCoin 5.5s ease-in-out infinite;
+}
+
+@keyframes svProgressShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.sv-progress-shimmer {
+  animation: svProgressShimmer 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sv-float-coin,
+  .sv-success-glow,
+  .sv-check-pop,
+  .sv-progress-shimmer {
+    animation: none;
+  }
+}

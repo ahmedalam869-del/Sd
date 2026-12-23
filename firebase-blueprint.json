@@ -306,6 +306,103 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "totpEnabled", "updatedAt"]
+    },
+    "AdminDepositRecord": {
+      "title": "AdminDepositRecord",
+      "description": "Pending deposit verification queue reviewed and credited by the owner admin.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9]+$" },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "memberEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "amount": { "type": "number", "minimum": 1, "maximum": 1000000 },
+        "network": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "txHash": { "type": "string", "minLength": 16, "maxLength": 128, "pattern": "^[a-zA-Z0-9]+$" },
+        "invoiceId": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["Pending", "Completed", "Rejected"] },
+        "onChainVerified": { "type": "boolean" },
+        "onChainBlock": { "type": ["number", "null"] },
+        "reviewerNote": { "type": "string", "maxLength": 300 },
+        "date": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "memberId",
+        "memberName",
+        "memberEmail",
+        "amount",
+        "network",
+        "txHash",
+        "status",
+        "date",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TxHashRegistryEntry": {
+      "title": "TxHashRegistryEntry",
+      "description": "Immutable registry keyed by lowercase transaction hash to block duplicate deposit claims.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "txHash": { "type": "string", "minLength": 16, "maxLength": 128, "pattern": "^[a-zA-Z0-9]+$" },
+        "depositId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "network": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "txHash", "depositId", "network", "createdAt"]
+    },
+    "GatewayInvoiceRecord": {
+      "title": "GatewayInvoiceRecord",
+      "description": "Solis Vault USDT payment gateway invoice linked to member deposit submissions.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9]+$" },
+        "orderId": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "amount": { "type": "number", "minimum": 1, "maximum": 1000000 },
+        "network": { "type": "string", "enum": ["TRC20", "BEP20", "ERC20"] },
+        "address": { "type": "string", "minLength": 20, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Pending", "Submitted", "Paid", "Expired", "Cancelled"] },
+        "txHash": { "type": "string", "maxLength": 128 },
+        "createdAtLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "expiresAtLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "memberId",
+        "orderId",
+        "amount",
+        "network",
+        "address",
+        "status",
+        "createdAtLabel",
+        "expiresAtLabel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PublicInquiryRecord": {
+      "title": "PublicInquiryRecord",
+      "description": "Create-only public Contact Us inquiry from signed-out Solis Vault visitors, readable and managed strictly by admin.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "source": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "status": { "type": "string", "enum": ["New", "Reviewed", "Resolved"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAtLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "message", "source", "status", "createdAtLabel", "createdAt"]
     }
   },
   "firestore": {
@@ -368,6 +465,22 @@
     "/adminTickets/{ticketId}": {
       "schema": { "$ref": "#/entities/AdminSupportTicket" },
       "description": "Global support ticket queue for admin replies and resolution."
+    },
+    "/adminDeposits/{depositId}": {
+      "schema": { "$ref": "#/entities/AdminDepositRecord" },
+      "description": "Global deposit verification queue (owner creates Pending; admin approves/rejects and credits)."
+    },
+    "/txHashRegistry/{hashKey}": {
+      "schema": { "$ref": "#/entities/TxHashRegistryEntry" },
+      "description": "Immutable transaction hash registry preventing duplicate deposit claims."
+    },
+    "/gatewayInvoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/GatewayInvoiceRecord" },
+      "description": "Solis Vault USDT payment gateway invoices owned by members and reconciled by admin."
+    },
+    "/publicInquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/PublicInquiryRecord" },
+      "description": "Create-only public Contact Us inquiries submitted by signed-out visitors; admin-only read/update."
     }
   }
 }

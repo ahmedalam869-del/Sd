@@ -19,6 +19,8 @@ import {
   ShieldAlert,
   MessageSquareText,
   LogOut,
+  UserCheck,
+  CreditCard,
   X,
 } from 'lucide-react';
 import { KycStatus, NavSectionId } from '../types/dashboard';
@@ -47,6 +49,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'OVERVIEW',
     items: [
       { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { id: 'customer-portal', label: 'Customer Portal', icon: UserCheck },
       { id: 'staking', label: 'Staking', icon: Layers },
       { id: 'live-markets', label: 'Live Markets', icon: Activity },
       { id: 'ai-advisor', label: 'Gemini Advisor', icon: MessageSquareText },
@@ -56,6 +59,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'WALLET & EARNINGS',
     items: [
       { id: 'deposit', label: 'Deposit', icon: ArrowDownCircle },
+      { id: 'crypto-gateway', label: 'Crypto Gateway', icon: CreditCard },
       { id: 'withdrawals', label: 'Withdrawals', icon: HandCoins },
       { id: 'transfer', label: 'Transfer', icon: ArrowLeftRight },
       { id: 'transactions', label: 'Transactions', icon: ReceiptText },

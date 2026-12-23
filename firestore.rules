@@ -94,13 +94,13 @@ service cloud.firestore {
       (!('kycNote' in data) || (data.kycNote is string && data.kycNote.size() <= 300)) &&
       (!('isFrozen' in data) || data.isFrozen is bool) &&
       (!('frozenReason' in data) || (data.frozenReason is string && data.frozenReason.size() <= 240)) &&
-      data.incomeWallet is number && data.incomeWallet >= 0 &&
-      data.activationWallet is number && data.activationWallet >= 0 &&
-      data.totalEarning is number && data.totalEarning >= 0 &&
-      data.totalStaked is number && data.totalStaked >= 0 &&
-      data.levelEarning is number && data.levelEarning >= 0 &&
+      data.incomeWallet is number && data.incomeWallet >= 0 && data.incomeWallet <= 100000000 &&
+      data.activationWallet is number && data.activationWallet >= 0 && data.activationWallet <= 100000000 &&
+      data.totalEarning is number && data.totalEarning >= 0 && data.totalEarning <= 100000000 &&
+      data.totalStaked is number && data.totalStaked >= 0 && data.totalStaked <= 100000000 &&
+      data.levelEarning is number && data.levelEarning >= 0 && data.levelEarning <= 100000000 &&
       (!('levelEarningsBreakdown' in data) || isValidBreakdown(data.levelEarningsBreakdown)) &&
-      data.slvBalance is number && data.slvBalance >= 0 &&
+      data.slvBalance is number && data.slvBalance >= 0 && data.slvBalance <= 100000000 &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -313,6 +313,16 @@ service cloud.firestore {
       data.createdAt is timestamp;
     }
 
+    function hasValidUplineBinding(data) {
+      return !('uplineUid' in data)
+        ? !('uplineMemberId' in data)
+        : (
+            ('uplineMemberId' in data) &&
+            exists(/databases/$(database)/documents/referralCodes/$(data.uplineMemberId)) &&
+            get(/databases/$(database)/documents/referralCodes/$(data.uplineMemberId)).data.ownerUid == data.uplineUid
+          );
+    }
+
     function isValidCommission(data, userId) {
       return data.keys().hasAll([
         'ownerId', 'fromUid', 'fromMemberId', 'fromName', 'stakeId',
@@ -348,9 +358,182 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidAdminDeposit(data) {
+      return data.keys().hasAll([
+        'ownerId', 'memberId', 'memberName', 'memberEmail',
+        'amount', 'network', 'txHash', 'status', 'date', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'memberId', 'memberName', 'memberEmail',
+        'amount', 'network', 'txHash', 'invoiceId', 'status',
+        'onChainVerified', 'onChainBlock', 'reviewerNote', 'date', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) &&
+      data.memberId is string && data.memberId.size() >= 4 && data.memberId.size() <= 32 && data.memberId.matches('^[A-Z0-9]+$') &&
+      data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 100 &&
+      data.memberEmail is string && data.memberEmail.size() >= 3 && data.memberEmail.size() <= 160 &&
+      data.amount is number && data.amount >= 1 && data.amount <= 1000000 &&
+      data.network is string && data.network.size() >= 2 && data.network.size() <= 60 &&
+      data.txHash is string && data.txHash.size() >= 16 && data.txHash.size() <= 128 && data.txHash.matches('^[a-zA-Z0-9]+$') &&
+      (!('invoiceId' in data) || (data.invoiceId is string && data.invoiceId.size() <= 80)) &&
+      data.status in ['Pending', 'Completed', 'Rejected'] &&
+      (!('onChainVerified' in data) || data.onChainVerified is bool) &&
+      (!('onChainBlock' in data) || data.onChainBlock == null || data.onChainBlock is number) &&
+      (!('reviewerNote' in data) || (data.reviewerNote is string && data.reviewerNote.size() <= 300)) &&
+      data.date is string && data.date.size() >= 1 && data.date.size() <= 40 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidTxHashEntry(data, hashKey) {
+      return data.keys().hasAll(['ownerId', 'txHash', 'depositId', 'network', 'createdAt']) &&
+      data.keys().hasOnly(['ownerId', 'txHash', 'depositId', 'network', 'createdAt']) &&
+      isValidId(data.ownerId) &&
+      data.txHash is string && data.txHash.size() >= 16 && data.txHash.size() <= 128 && data.txHash.matches('^[a-zA-Z0-9]+$') &&
+      hashKey == data.txHash.lower() &&
+      isValidId(data.depositId) &&
+      data.network is string && data.network.size() >= 2 && data.network.size() <= 60 &&
+      data.createdAt == request.time;
+    }
+
+    function isValidGatewayInvoice(data) {
+      return data.keys().hasAll([
+        'ownerId', 'memberId', 'orderId', 'amount', 'network',
+        'address', 'status', 'createdAtLabel', 'expiresAtLabel', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'memberId', 'orderId', 'amount', 'network',
+        'address', 'status', 'txHash', 'createdAtLabel', 'expiresAtLabel', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) &&
+      data.memberId is string && data.memberId.size() >= 4 && data.memberId.size() <= 32 && data.memberId.matches('^[A-Z0-9]+$') &&
+      data.orderId is string && data.orderId.size() >= 2 && data.orderId.size() <= 64 &&
+      data.amount is number && data.amount >= 1 && data.amount <= 1000000 &&
+      data.network in ['TRC20', 'BEP20', 'ERC20'] &&
+      data.address is string && data.address.size() >= 20 && data.address.size() <= 120 &&
+      data.status in ['Pending', 'Submitted', 'Paid', 'Expired', 'Cancelled'] &&
+      (!('txHash' in data) || (data.txHash is string && data.txHash.size() <= 128)) &&
+      data.createdAtLabel is string && data.createdAtLabel.size() >= 1 && data.createdAtLabel.size() <= 60 &&
+      data.expiresAtLabel is string && data.expiresAtLabel.size() >= 1 && data.expiresAtLabel.size() <= 60 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPublicInquiry(data) {
+      return data.keys().hasAll(['name', 'email', 'message', 'source', 'status', 'createdAtLabel', 'createdAt']) &&
+      data.keys().hasOnly(['name', 'email', 'message', 'source', 'status', 'adminNote', 'createdAtLabel', 'createdAt', 'updatedAt']) &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+      data.email is string && data.email.size() >= 5 && data.email.size() <= 160 && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+      data.message is string && data.message.size() >= 5 && data.message.size() <= 2000 &&
+      data.source is string && data.source.size() >= 1 && data.source.size() <= 60 &&
+      data.status in ['New', 'Reviewed', 'Resolved'] &&
+      (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 500)) &&
+      data.createdAtLabel is string && data.createdAtLabel.size() >= 1 && data.createdAtLabel.size() <= 60 &&
+      data.createdAt is timestamp &&
+      (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
     // Connection check document (read-only)
     match /test/connection {
       allow get: if true;
+    }
+
+    // Public Contact Us Inquiries (Create-only for visitors; Admin-only read/manage)
+    match /publicInquiries/{inquiryId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(inquiryId) &&
+        isValidPublicInquiry(incoming()) &&
+        incoming().status == 'New' &&
+        !('adminNote' in incoming()) &&
+        !('updatedAt' in incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(inquiryId) && isAdmin() &&
+        isValidPublicInquiry(incoming()) &&
+        incoming().name == existing().name &&
+        incoming().email == existing().email &&
+        incoming().message == existing().message &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Immutable TX Hash Registry (prevents duplicate deposit claims)
+    match /txHashRegistry/{hashKey} {
+      allow get: if isVerifiedEmail() && hashKey.size() >= 16 && hashKey.size() <= 128 && hashKey.matches('^[a-z0-9]+$');
+      allow list: if false;
+      allow create: if isVerifiedEmail() &&
+        isValidTxHashEntry(incoming(), hashKey) &&
+        incoming().ownerId == request.auth.uid &&
+        userExists(request.auth.uid) &&
+        isNotFrozen(request.auth.uid);
+      allow update, delete: if false;
+    }
+
+    // Admin Deposits Approval Queue (Owner creates Pending; Admin approves/rejects)
+    match /adminDeposits/{depositId} {
+      allow get: if isValidId(depositId) && (isAdmin() || (isVerifiedEmail() && existing().ownerId == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedEmail() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(depositId) && isVerifiedEmail() &&
+        isValidAdminDeposit(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'Pending' &&
+        (!('reviewerNote' in incoming()) || incoming().reviewerNote == '') &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        userExists(request.auth.uid) &&
+        isNotFrozen(request.auth.uid);
+      allow update: if isValidId(depositId) && isAdmin() &&
+        isValidAdminDeposit(incoming()) &&
+        existing().status == 'Pending' &&
+        incoming().status in ['Completed', 'Rejected'] &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().amount == existing().amount &&
+        incoming().txHash == existing().txHash &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewerNote', 'onChainVerified', 'onChainBlock', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Payment Gateway USDT Invoices (Owner manages own Pending invoices; Admin reconciles)
+    match /gatewayInvoices/{invoiceId} {
+      allow get: if isValidId(invoiceId) && (isAdmin() || (isVerifiedEmail() && existing().ownerId == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedEmail() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(invoiceId) && isVerifiedEmail() &&
+        isValidGatewayInvoice(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'Pending' &&
+        (!('txHash' in incoming()) || incoming().txHash == '') &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        userExists(request.auth.uid) &&
+        isNotFrozen(request.auth.uid);
+      allow update: if isValidId(invoiceId) &&
+        isValidGatewayInvoice(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().orderId == existing().orderId &&
+        incoming().amount == existing().amount &&
+        incoming().network == existing().network &&
+        incoming().address == existing().address &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isVerifiedEmail() &&
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'Pending' &&
+            incoming().status in ['Submitted', 'Cancelled'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'txHash', 'updatedAt'])
+          ) ||
+          (
+            isAdmin() &&
+            existing().status in ['Pending', 'Submitted'] &&
+            incoming().status in ['Paid', 'Expired', 'Cancelled'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
     }
 
     // KYC Submissions (Top-level, owner or single admin)
@@ -393,6 +576,7 @@ service cloud.firestore {
         isValidAdminWithdrawal(incoming()) &&
         incoming().ownerId == request.auth.uid &&
         incoming().status == 'Processing' &&
+        (!('reviewerNote' in incoming()) || incoming().reviewerNote == '') &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         userExists(request.auth.uid) &&
@@ -417,6 +601,7 @@ service cloud.firestore {
         isValidAdminTicket(incoming()) &&
         incoming().ownerId == request.auth.uid &&
         incoming().status == 'Open' &&
+        (!('reply' in incoming()) || incoming().reply == '') &&
         incoming().createdAtTs == request.time &&
         incoming().updatedAt == request.time &&
         userExists(request.auth.uid);
@@ -437,7 +622,8 @@ service cloud.firestore {
         isValidReferralCode(incoming(), memberCode) &&
         incoming().ownerUid == request.auth.uid &&
         incoming().createdAt == request.time &&
-        userExists(request.auth.uid);
+        userExists(request.auth.uid) &&
+        hasValidUplineBinding(incoming());
       allow update: if isVerifiedEmail() &&
         isValidReferralCode(incoming(), memberCode) &&
         existing().ownerUid == request.auth.uid &&
@@ -447,7 +633,8 @@ service cloud.firestore {
         incoming().ownerUid == existing().ownerUid &&
         incoming().memberId == existing().memberId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['uplineUid', 'uplineMemberId']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['uplineUid', 'uplineMemberId']) &&
+        hasValidUplineBinding(incoming());
       allow delete: if false;
     }
 
@@ -457,6 +644,7 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(userId) && isOwner(userId) &&
         isValidUserAccount(incoming(), userId) &&
+        (isAdmin() || incoming().roleLabel == 'Solis Vault Member') &&
         (!('kycStatus' in incoming()) || incoming().kycStatus == 'Unverified') &&
         (!('isFrozen' in incoming()) || incoming().isFrozen == false) &&
         (!('frozenReason' in incoming()) || incoming().frozenReason == '') &&
@@ -485,9 +673,16 @@ service cloud.firestore {
             incoming().referredBy is string &&
             incoming().referredBy.size() >= 4 &&
             incoming().referredBy != existing().memberId &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['referredBy', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['referredBy', 'updatedAt']) &&
+            exists(/databases/$(database)/documents/referralCodes/$(incoming().referredBy)) &&
+            get(/databases/$(database)/documents/referralCodes/$(incoming().referredBy)).data.ownerUid != userId
           ) ||
-          (isOwner(userId) && incoming().kycStatus == 'Pending' && incoming().diff(existing()).affectedKeys().hasOnly(['kycStatus', 'kycTier', 'kycNote', 'country', 'updatedAt'])) ||
+          (
+            isOwner(userId) &&
+            (!('kycStatus' in existing()) || existing().kycStatus != 'Approved') &&
+            incoming().kycStatus == 'Pending' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['kycStatus', 'kycTier', 'kycNote', 'country', 'updatedAt'])
+          ) ||
           (isOwner(userId) && isNotFrozenDoc(existing()) && incoming().diff(existing()).affectedKeys().hasOnly([
             'accountStatus', 'incomeWallet', 'activationWallet', 'totalEarning',
             'totalStaked', 'levelEarning', 'levelEarningsBreakdown', 'slvBalance', 'updatedAt'
@@ -498,7 +693,7 @@ service cloud.firestore {
             'activationWallet', 'incomeWallet', 'slvBalance', 'totalEarning', 'updatedAt'
           ]))
         );
-      allow delete: if isValidId(userId) && isOwner(userId);
+      allow delete: if false;
 
       match /transactions/{txId} {
         allow get: if isValidId(userId) && isValidId(txId) && (isOwner(userId) || isAdmin());
@@ -509,6 +704,7 @@ service cloud.firestore {
           incoming().createdAt == request.time &&
           userExists(userId);
         allow update: if isValidId(userId) && isValidId(txId) && isAdmin() &&
+          existing().status in ['Pending', 'Processing'] &&
           isValidTransaction(incoming(), userId) &&
           incoming().ownerId == existing().ownerId &&
           incoming().createdAt == existing().createdAt &&
@@ -530,6 +726,7 @@ service cloud.firestore {
         allow create: if isValidId(userId) && isValidId(withdrawalId) && isOwner(userId) &&
           isValidWithdrawal(incoming(), userId) &&
           incoming().status == 'Processing' &&
+          (!('reviewerNote' in incoming()) || incoming().reviewerNote == '') &&
           incoming().createdAt == request.time &&
           userExists(userId) &&
           isNotFrozen(userId);
@@ -550,6 +747,8 @@ service cloud.firestore {
         allow list: if (isOwner(userId) && existing().ownerId == request.auth.uid) || isAdmin();
         allow create: if isValidId(userId) && isValidId(stakeId) && isOwner(userId) &&
           isValidStake(incoming(), userId) &&
+          incoming().status == 'Running' &&
+          incoming().accruedProfit == 0 &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           userExists(userId) &&
@@ -580,7 +779,9 @@ service cloud.firestore {
         allow create: if isValidId(userId) && isValidId(ticketId) && isOwner(userId) &&
           isValidSupportTicket(incoming(), userId) &&
           incoming().status == 'Open' &&
+          (!('reply' in incoming()) || incoming().reply == '') &&
           incoming().createdAtTs == request.time &&
+          (!('updatedAt' in incoming()) || incoming().updatedAt == request.time) &&
           userExists(userId);
         allow update: if isValidId(userId) && isValidId(ticketId) && isAdmin() &&
           isValidSupportTicket(incoming(), userId) &&
@@ -610,7 +811,20 @@ service cloud.firestore {
               (!('commissionGenerated' in incoming()) || incoming().commissionGenerated == 0) &&
               incoming().updatedAt == request.time &&
               userExists(request.auth.uid) &&
-              incoming().memberId == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.memberId
+              incoming().memberId == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.memberId &&
+              (
+                (
+                  incoming().level == 1 &&
+                  getAfter(/databases/$(database)/documents/referralCodes/$(incoming().memberId)).data.uplineUid == userId
+                ) ||
+                (
+                  incoming().level >= 2 &&
+                  ('parentMemberId' in incoming()) &&
+                  incoming().parentMemberId.size() >= 4 &&
+                  exists(/databases/$(database)/documents/referralCodes/$(incoming().parentMemberId)) &&
+                  existsAfter(/databases/$(database)/documents/users/$(userId)/referrals/$(get(/databases/$(database)/documents/referralCodes/$(incoming().parentMemberId)).data.ownerUid))
+                )
+              )
             )
           );
         allow update: if isValidId(userId) && isValidId(referralId) && isOwner(userId) &&
@@ -633,8 +847,11 @@ service cloud.firestore {
           incoming().claimed == false &&
           incoming().createdAt == request.time &&
           isNotFrozen(request.auth.uid) &&
+          incoming().fromMemberId == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.memberId &&
           exists(/databases/$(database)/documents/users/$(userId)/referrals/$(request.auth.uid)) &&
+          incoming().level == get(/databases/$(database)/documents/users/$(userId)/referrals/$(request.auth.uid)).data.level &&
           existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/stakes/$(incoming().stakeId)) &&
+          getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/stakes/$(incoming().stakeId)).data.status == 'Running' &&
           getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/stakes/$(incoming().stakeId)).data.createdAt == request.time &&
           getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/stakes/$(incoming().stakeId)).data.principal == incoming().stakeAmount;
         allow update: if isValidId(userId) && isValidId(commissionId) && isOwner(userId) &&

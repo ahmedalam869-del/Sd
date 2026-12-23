@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Zap,
   Wallet,
@@ -16,31 +16,32 @@ import {
   Receipt,
   FileCheck2,
   Clock,
+  QrCode,
 } from 'lucide-react';
 import { MemberState, NavSectionId } from '../../types/dashboard';
+import { useCurrency } from '../../currency/CurrencyContext';
 import { PortfolioGrowthChart } from '../PortfolioGrowthChart';
 import { LiveStockStrip } from '../LiveStockMarketPanel';
 import { VipMilestoneBadge } from '../VipMilestoneBadge';
+import { AnimatedMoney, AnimatedSlv } from '../AnimatedNumber';
 import { getNextVipMilestone, getVipMilestone } from '../../utils/vipMilestones';
 
 interface DashboardViewProps {
   state: MemberState;
   onNavigate: (section: NavSectionId) => void;
   onOpenActivateModal: () => void;
+  onOpenQuickDepositModal: () => void;
   onCopyText: (text: string, label: string) => void;
 }
-
-const formatUsd = (amount: number) =>
-  `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-const formatSlv = (amount: number) => `${amount.toFixed(4)} SLV`;
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   state,
   onNavigate,
   onOpenActivateModal,
+  onOpenQuickDepositModal,
   onCopyText,
 }) => {
+  const { formatMoney: formatUsd, formatWholeMoney } = useCurrency();
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
@@ -48,6 +49,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const isInactive = state.accountStatus === 'Inactive';
   const currentVip = getVipMilestone(state.totalStaked);
   const nextVip = getNextVipMilestone(state.totalStaked);
+
+  const tierStart = currentVip ? currentVip.minVolume : 0;
+  const tierTarget = nextVip ? nextVip.minVolume : currentVip?.minVolume ?? 500;
+  const tierSpan = Math.max(1, tierTarget - tierStart);
+  const vipProgressPct = nextVip
+    ? Math.max(0, Math.min(100, ((state.totalStaked - tierStart) / tierSpan) * 100))
+    : 100;
+  const vipRemainingUsd = nextVip ? Math.max(0, nextVip.minVolume - state.totalStaked) : 0;
+  const [animatedVipPct, setAnimatedVipPct] = useState(0);
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      setAnimatedVipPct(vipProgressPct);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [vipProgressPct]);
+
+  const vipBarGradient = !currentVip
+    ? 'from-amber-600 via-amber-500 to-amber-300'
+    : currentVip.id === 'bronze'
+    ? 'from-slate-500 via-slate-400 to-slate-200'
+    : currentVip.id === 'silver'
+    ? 'from-amber-500 via-yellow-400 to-yellow-200'
+    : currentVip.id === 'gold'
+    ? 'from-sky-500 via-sky-400 to-cyan-200'
+    : 'from-sky-400 via-cyan-300 to-emerald-300';
 
   const handleCopyUrl = () => {
     onCopyText(referralUrl, 'Referral link');
@@ -64,58 +91,78 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const kpiCards = [
     {
       label: 'INCOME WALLET',
-      value: formatUsd(state.incomeWallet),
+      value: <AnimatedMoney usdAmount={state.incomeWallet} />,
       subtitle: 'Available to withdraw',
       icon: Wallet,
       iconClasses:
-        'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/25',
+        'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/25 group-hover:shadow-[0_0_16px_rgba(16,185,129,0.28)]',
+      hoverClasses:
+        'hover:border-emerald-500/45 hover:shadow-[0_10px_28px_-10px_rgba(16,185,129,0.28),0_0_0_1px_rgba(16,185,129,0.12)]',
+      glowBg: 'bg-emerald-500/10',
       target: 'withdrawals' as NavSectionId,
     },
     {
       label: 'ACTIVATION WALLET',
-      value: formatUsd(state.activationWallet),
+      value: <AnimatedMoney usdAmount={state.activationWallet} />,
       subtitle: 'Deposits & staking only',
       icon: Zap,
-      iconClasses: 'bg-sky-500/15 text-sky-700 dark:text-sky-400 border-sky-500/25',
+      iconClasses:
+        'bg-sky-500/15 text-sky-700 dark:text-sky-400 border-sky-500/25 group-hover:shadow-[0_0_16px_rgba(14,165,233,0.28)]',
+      hoverClasses:
+        'hover:border-sky-500/45 hover:shadow-[0_10px_28px_-10px_rgba(14,165,233,0.28),0_0_0_1px_rgba(14,165,233,0.12)]',
+      glowBg: 'bg-sky-500/10',
       target: 'deposit' as NavSectionId,
     },
     {
       label: 'TOTAL EARNING',
-      value: formatUsd(state.totalEarning),
+      value: <AnimatedMoney usdAmount={state.totalEarning} />,
       subtitle: 'Total earnings to date',
       icon: TrendingUp,
       iconClasses:
-        'bg-[var(--sv-accent-soft)] text-[var(--sv-accent-text)] border-[var(--sv-accent-border)]',
+        'bg-[var(--sv-accent-soft)] text-[var(--sv-accent-text)] border-[var(--sv-accent-border)] group-hover:shadow-[0_0_16px_var(--sv-accent-soft)]',
+      hoverClasses:
+        'hover:border-[var(--sv-accent-border)] hover:shadow-[0_10px_28px_-10px_rgba(245,196,81,0.28),0_0_0_1px_var(--sv-accent-soft)]',
+      glowBg: 'bg-[var(--sv-accent-soft)]',
       target: 'transactions' as NavSectionId,
     },
     {
       label: 'TOTAL STAKED',
-      value: formatUsd(state.totalStaked),
+      value: <AnimatedMoney usdAmount={state.totalStaked} />,
       subtitle: currentVip
         ? nextVip
-          ? `${currentVip.label} VIP · Next: ${nextVip.label} ($${nextVip.minVolume.toLocaleString()})`
+          ? `${currentVip.label} VIP · Next: ${nextVip.label} (${formatWholeMoney(nextVip.minVolume)})`
           : `${currentVip.label} VIP · Top Tier Unlocked`
-        : 'Bronze VIP unlocks at $500 staked',
+        : `Bronze VIP unlocks at ${formatWholeMoney(500)} staked`,
       icon: Coins,
-      iconClasses: 'bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/25',
+      iconClasses:
+        'bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/25 group-hover:shadow-[0_0_16px_rgba(59,130,246,0.28)]',
+      hoverClasses:
+        'hover:border-blue-500/45 hover:shadow-[0_10px_28px_-10px_rgba(59,130,246,0.28),0_0_0_1px_rgba(59,130,246,0.12)]',
+      glowBg: 'bg-blue-500/10',
       target: 'staking' as NavSectionId,
     },
     {
       label: 'LEVEL EARNING',
-      value: formatUsd(state.levelEarning),
+      value: <AnimatedMoney usdAmount={state.levelEarning} />,
       subtitle: 'Network level earnings',
       icon: Layers,
       iconClasses:
-        'bg-purple-500/15 text-purple-700 dark:text-purple-400 border-purple-500/25',
+        'bg-purple-500/15 text-purple-700 dark:text-purple-400 border-purple-500/25 group-hover:shadow-[0_0_16px_rgba(168,85,247,0.28)]',
+      hoverClasses:
+        'hover:border-purple-500/45 hover:shadow-[0_10px_28px_-10px_rgba(168,85,247,0.28),0_0_0_1px_rgba(168,85,247,0.12)]',
+      glowBg: 'bg-purple-500/10',
       target: 'level-earnings' as NavSectionId,
     },
     {
       label: 'AVAILABLE SLV BALANCE',
-      value: formatSlv(state.slvBalance),
+      value: <AnimatedSlv amount={state.slvBalance} />,
       subtitle: '0.02% auto-credit on staking',
       icon: Gem,
       iconClasses:
-        'bg-[var(--sv-accent-soft)] text-[var(--sv-accent-text)] border-[var(--sv-accent-border)]',
+        'bg-[var(--sv-accent-soft)] text-[var(--sv-accent-text)] border-[var(--sv-accent-border)] group-hover:shadow-[0_0_16px_var(--sv-accent-soft)]',
+      hoverClasses:
+        'hover:border-[var(--sv-accent-border)] hover:shadow-[0_10px_28px_-10px_rgba(245,196,81,0.28),0_0_0_1px_var(--sv-accent-soft)]',
+      glowBg: 'bg-[var(--sv-accent-soft)]',
       target: 'staking' as NavSectionId,
     },
   ];
@@ -198,25 +245,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
         </div>
 
-        {isInactive ? (
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={onOpenActivateModal}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[var(--sv-accent)] hover:bg-[var(--sv-accent-hover)] active:scale-[0.99] text-[var(--sv-accent-ink)] text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={onOpenQuickDepositModal}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-700 dark:text-sky-300 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
           >
-            <Zap className="w-3.5 h-3.5 fill-current" />
-            <span>Activate ID</span>
+            <QrCode className="w-3.5 h-3.5" />
+            <span>Quick Deposit</span>
           </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => onNavigate('staking')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-600/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>Start Staking</span>
-          </button>
-        )}
+
+          {isInactive ? (
+            <button
+              type="button"
+              onClick={onOpenActivateModal}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[var(--sv-accent)] hover:bg-[var(--sv-accent-hover)] active:scale-[0.99] text-[var(--sv-accent-ink)] text-xs font-bold transition-all whitespace-nowrap cursor-pointer"
+            >
+              <Zap className="w-3.5 h-3.5 fill-current" />
+              <span>Activate ID</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onNavigate('staking')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-600/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Start Staking</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Live Stock Market API Strip */}
@@ -226,29 +284,76 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {kpiCards.map((card) => {
           const Icon = card.icon;
+          const isVipCard = card.label === 'TOTAL STAKED';
           return (
             <button
               key={card.label}
               type="button"
               onClick={() => onNavigate(card.target)}
-              className="text-left bg-[var(--sv-surface)] border border-[var(--sv-border)] hover:border-[var(--sv-border-strong)] rounded-xl p-5 flex items-center justify-between gap-4 transition-colors group cursor-pointer"
+              className={`relative overflow-hidden text-left bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-5 flex flex-col justify-center gap-3 transition-all duration-200 ease-out hover:-translate-y-0.5 hover:scale-[1.018] active:scale-[0.995] motion-reduce:hover:transform-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--sv-accent)] group cursor-pointer ${card.hoverClasses}`}
             >
-              <div className="min-w-0">
-                <div className="text-[11px] font-semibold tracking-[0.06em] text-[var(--sv-text-muted)] uppercase">
-                  {card.label}
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none absolute -right-8 -top-8 w-28 h-28 rounded-full blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-300 ${card.glowBg}`}
+              />
+              <div className="relative z-10 w-full flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold tracking-[0.06em] text-[var(--sv-text-muted)] uppercase">
+                    {card.label}
+                  </div>
+                  <div className="text-[26px] font-bold text-[var(--sv-text-primary)] font-mono-tabular mt-1.5 leading-none tracking-tight">
+                    {card.value}
+                  </div>
+                  <div className="text-xs text-[var(--sv-text-subtle)] mt-2 truncate">
+                    {card.subtitle}
+                  </div>
                 </div>
-                <div className="text-[26px] font-bold text-[var(--sv-text-primary)] font-mono-tabular mt-1.5 leading-none tracking-tight">
-                  {card.value}
-                </div>
-                <div className="text-xs text-[var(--sv-text-subtle)] mt-2 truncate">
-                  {card.subtitle}
+                <div
+                  className={`relative z-10 w-11 h-11 rounded-lg border flex items-center justify-center shrink-0 transition-all duration-200 ease-out group-hover:scale-110 motion-reduce:group-hover:scale-100 ${card.iconClasses}`}
+                >
+                  <Icon className="w-5 h-5" />
                 </div>
               </div>
-              <div
-                className={`w-11 h-11 rounded-lg border flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105 ${card.iconClasses}`}
-              >
-                <Icon className="w-5 h-5" />
-              </div>
+
+              {isVipCard && (
+                <div className="relative z-10 w-full pt-2.5 border-t border-[var(--sv-border-subtle)] space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono-tabular">
+                    <span className="font-semibold text-[var(--sv-text-secondary)]">
+                      {Math.round(vipProgressPct)}%{' '}
+                      <span className="font-sans font-normal text-[var(--sv-text-muted)]">
+                        {nextVip ? `to ${nextVip.label} VIP` : '· Max VIP Rank'}
+                      </span>
+                    </span>
+                    <span className="text-[var(--sv-text-subtle)] whitespace-nowrap">
+                      {nextVip
+                        ? `${formatWholeMoney(vipRemainingUsd)} left`
+                        : 'Unlocked'}
+                    </span>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-valuenow={Math.round(vipProgressPct)}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={
+                      nextVip
+                        ? `Progress toward ${nextVip.label} VIP tier`
+                        : 'Maximum Diamond VIP tier unlocked'
+                    }
+                    className="relative h-2 w-full rounded-full bg-[var(--sv-input)] border border-[var(--sv-border-subtle)] overflow-hidden"
+                  >
+                    <div
+                      className={`relative h-full rounded-full bg-gradient-to-r ${vipBarGradient} transition-[width] duration-700 ease-out motion-reduce:transition-none overflow-hidden`}
+                      style={{ width: `${animatedVipPct}%` }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-y-0 w-1/3 bg-gradient-to-r from-transparent via-white/40 to-transparent sv-progress-shimmer"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
             </button>
           );
         })}

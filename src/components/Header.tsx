@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { ChevronDown, Menu, User, Wallet, ShieldCheck, RotateCcw, LogOut } from 'lucide-react';
 import { MemberProfile, NavSectionId } from '../types/dashboard';
+import { CurrencySwitcher } from './CurrencySwitcher';
 import { ThemeSwitcher } from './ThemeSwitcher';
 import { VipMilestoneBadge } from './VipMilestoneBadge';
 
@@ -54,7 +55,8 @@ export const Header: React.FC<HeaderProps> = ({
         </h1>
       </div>
 
-      <div className="flex items-center gap-2.5 shrink-0">
+      <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <CurrencySwitcher />
         <ThemeSwitcher />
 
         {/* User Account Trigger */}

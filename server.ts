@@ -850,6 +850,576 @@ async function startServer() {
     });
   });
 
+  let usdInrCache: { rate: number; updatedAt: string; source: 'live' | 'fallback'; cachedAt: number } | null = null;
+  const FX_CACHE_TTL_MS = 5 * 60 * 1000;
+  const DEFAULT_USD_INR_RATE = 84.5;
+
+  app.get('/api/fx/usd-inr', async (req, res) => {
+    const force = req.query.refresh === '1';
+    if (!force && usdInrCache && Date.now() - usdInrCache.cachedAt < FX_CACHE_TTL_MS) {
+      res.json({
+        pair: 'USD/INR',
+        rate: usdInrCache.rate,
+        source: usdInrCache.source,
+        updatedAt: usdInrCache.updatedAt,
+      });
+      return;
+    }
+
+    try {
+      const quote = await fetchYahooQuote('USDINR=X');
+      if (Number.isFinite(quote.price) && quote.price > 40 && quote.price < 200) {
+        const rounded = Number(quote.price.toFixed(2));
+        const updatedAt = new Date().toISOString();
+        usdInrCache = { rate: rounded, updatedAt, source: 'live', cachedAt: Date.now() };
+        res.json({ pair: 'USD/INR', rate: rounded, source: 'live', updatedAt });
+        return;
+      }
+      throw new Error('Out-of-range USD/INR quote');
+    } catch {
+      const fallbackRate = usdInrCache?.rate || DEFAULT_USD_INR_RATE;
+      const updatedAt = new Date().toISOString();
+      usdInrCache = { rate: fallbackRate, updatedAt, source: 'fallback', cachedAt: Date.now() - FX_CACHE_TTL_MS + 60_000 };
+      res.json({
+        pair: 'USD/INR',
+        rate: fallbackRate,
+        source: 'fallback',
+        updatedAt,
+      });
+    }
+  });
+
+  type FxRatesMap = {
+    USD: number;
+    EUR: number;
+    GBP: number;
+    JPY: number;
+    INR: number;
+  };
+
+  const DEFAULT_FX_RATES: FxRatesMap = {
+    USD: 1,
+    EUR: 0.92,
+    GBP: 0.79,
+    JPY: 154.2,
+    INR: 84.5,
+  };
+
+  const FX_BOUNDS: Record<keyof FxRatesMap, [number, number]> = {
+    USD: [1, 1],
+    EUR: [0.5, 2.0],
+    GBP: [0.4, 1.8],
+    JPY: [60, 300],
+    INR: [40, 250],
+  };
+
+  let multiFxCache: {
+    rates: FxRatesMap;
+    source: 'live' | 'fallback';
+    updatedAt: string;
+    provider: string;
+    cachedAt: number;
+  } | null = null;
+
+  app.get('/api/fx/rates', async (req, res) => {
+    const force = req.query.refresh === '1';
+    if (!force && multiFxCache && Date.now() - multiFxCache.cachedAt < FX_CACHE_TTL_MS) {
+      res.json({
+        base: 'USD',
+        rates: multiFxCache.rates,
+        source: multiFxCache.source,
+        provider: multiFxCache.provider,
+        updatedAt: multiFxCache.updatedAt,
+      });
+      return;
+    }
+
+    const baseRates: FxRatesMap = { ...(multiFxCache?.rates || DEFAULT_FX_RATES), USD: 1 };
+    let gotAnyLive = false;
+    let provider = 'default';
+
+    // Primary: open.er-api.com (single clean JSON request for all pairs, no API key required)
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const resp = await fetch('https://open.er-api.com/v6/latest/USD', {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      clearTimeout(timer);
+      if (resp.ok) {
+        const json = (await resp.json()) as {
+          result?: string;
+          rates?: Record<string, number>;
+        };
+        if (json.result === 'success' && json.rates) {
+          (['EUR', 'GBP', 'JPY', 'INR'] as const).forEach((code) => {
+            const val = json.rates?.[code];
+            const [min, max] = FX_BOUNDS[code];
+            if (typeof val === 'number' && Number.isFinite(val) && val > min && val < max) {
+              baseRates[code] = Number(val.toFixed(code === 'JPY' || code === 'INR' ? 2 : 4));
+              gotAnyLive = true;
+            }
+          });
+          if (gotAnyLive) provider = 'open.er-api.com';
+        }
+      }
+    } catch {
+      // Fall through to Yahoo Finance fallback
+    }
+
+    // Secondary: Yahoo Finance quotes for each pair
+    if (!gotAnyLive) {
+      const pairs: Array<{ code: 'EUR' | 'GBP' | 'JPY' | 'INR'; symbol: string }> = [
+        { code: 'EUR', symbol: 'USDEUR=X' },
+        { code: 'GBP', symbol: 'USDGBP=X' },
+        { code: 'JPY', symbol: 'USDJPY=X' },
+        { code: 'INR', symbol: 'USDINR=X' },
+      ];
+      const settled = await Promise.allSettled(
+        pairs.map(async (p) => {
+          const quote = await fetchYahooQuote(p.symbol);
+          return { code: p.code, price: quote.price };
+        })
+      );
+      for (const item of settled) {
+        if (item.status === 'fulfilled') {
+          const { code, price } = item.value;
+          const [min, max] = FX_BOUNDS[code];
+          if (Number.isFinite(price) && price > min && price < max) {
+            baseRates[code] = Number(price.toFixed(code === 'JPY' || code === 'INR' ? 2 : 4));
+            gotAnyLive = true;
+          }
+        }
+      }
+      if (gotAnyLive) provider = 'yahoo-finance';
+    }
+
+    const updatedAt = new Date().toISOString();
+    const source: 'live' | 'fallback' = gotAnyLive ? 'live' : 'fallback';
+    multiFxCache = {
+      rates: baseRates,
+      source,
+      provider: gotAnyLive ? provider : 'cached-fallback',
+      updatedAt,
+      cachedAt: gotAnyLive ? Date.now() : Date.now() - FX_CACHE_TTL_MS + 60_000,
+    };
+
+    // Keep usdInrCache warm in sync
+    usdInrCache = {
+      rate: baseRates.INR,
+      source,
+      updatedAt,
+      cachedAt: multiFxCache.cachedAt,
+    };
+
+    res.json({
+      base: 'USD',
+      rates: baseRates,
+      source,
+      provider: multiFxCache.provider,
+      updatedAt,
+    });
+  });
+
+  // ---- Real Public Blockchain Telemetry & On-Chain TX Verification ----
+  interface LiveChainTelemetry {
+    id: 'tron' | 'bsc' | 'eth' | 'sol' | 'btc';
+    name: string;
+    block: number | null;
+    metricLabel: string;
+    feeDisplay: string;
+    status: 'Live' | 'Offline';
+    latencyMs: number;
+    provider: string;
+  }
+
+  let chainTelemetryCache: {
+    updatedAt: string;
+    chains: LiveChainTelemetry[];
+    cachedAt: number;
+  } | null = null;
+  const CHAIN_CACHE_TTL_MS = 15_000;
+
+  async function fetchJsonWithTimeout(
+    url: string,
+    init?: RequestInit,
+    timeoutMs = 5500
+  ): Promise<unknown> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { ...init, signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function fetchTextWithTimeout(url: string, timeoutMs = 5500): Promise<string> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.text();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function fetchEvmTelemetry(
+    id: 'eth' | 'bsc',
+    name: string,
+    rpcUrl: string,
+    provider: string,
+    unit: 'Gwei'
+  ): Promise<LiveChainTelemetry> {
+    const started = Date.now();
+    try {
+      const payload = [
+        { jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] },
+        { jsonrpc: '2.0', id: 2, method: 'eth_gasPrice', params: [] },
+      ];
+      const raw = (await fetchJsonWithTimeout(rpcUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })) as Array<{ id: number; result?: string }>;
+      const blockHex = raw.find((r) => r.id === 1)?.result;
+      const gasHex = raw.find((r) => r.id === 2)?.result;
+      const block = blockHex ? Number.parseInt(blockHex, 16) : null;
+      const gasWei = gasHex ? Number.parseInt(gasHex, 16) : null;
+      const gwei =
+        gasWei !== null && Number.isFinite(gasWei) ? gasWei / 1e9 : null;
+      return {
+        id,
+        name,
+        block: block !== null && Number.isFinite(block) ? block : null,
+        metricLabel: gwei !== null ? `${gwei < 1 ? gwei.toFixed(2) : gwei.toFixed(1)} ${unit}` : '—',
+        feeDisplay:
+          gwei !== null
+            ? gwei < 1
+              ? `${gwei.toFixed(2)} ${unit}`
+              : `${gwei.toFixed(1)} ${unit}`
+            : 'Unavailable',
+        status: block !== null ? 'Live' : 'Offline',
+        latencyMs: Date.now() - started,
+        provider,
+      };
+    } catch {
+      return {
+        id,
+        name,
+        block: null,
+        metricLabel: '—',
+        feeDisplay: 'Unavailable',
+        status: 'Offline',
+        latencyMs: Date.now() - started,
+        provider,
+      };
+    }
+  }
+
+  app.get('/api/chain-telemetry', async (req, res) => {
+    const force = req.query.refresh === '1';
+    if (
+      !force &&
+      chainTelemetryCache &&
+      Date.now() - chainTelemetryCache.cachedAt < CHAIN_CACHE_TTL_MS
+    ) {
+      res.json({
+        updatedAt: chainTelemetryCache.updatedAt,
+        cached: true,
+        chains: chainTelemetryCache.chains,
+      });
+      return;
+    }
+
+    const fetchTron = async (): Promise<LiveChainTelemetry> => {
+      const started = Date.now();
+      try {
+        const data = (await fetchJsonWithTimeout(
+          'https://api.trongrid.io/wallet/getnowblock',
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }
+        )) as { block_header?: { raw_data?: { number?: number } } };
+        const block = data?.block_header?.raw_data?.number ?? null;
+        return {
+          id: 'tron',
+          name: 'TRON (TRC20)',
+          block: typeof block === 'number' ? block : null,
+          metricLabel: 'Energy / Bandwidth',
+          feeDisplay: 'TronGrid Live',
+          status: typeof block === 'number' ? 'Live' : 'Offline',
+          latencyMs: Date.now() - started,
+          provider: 'TronGrid Public API',
+        };
+      } catch {
+        return {
+          id: 'tron',
+          name: 'TRON (TRC20)',
+          block: null,
+          metricLabel: '—',
+          feeDisplay: 'Unavailable',
+          status: 'Offline',
+          latencyMs: Date.now() - started,
+          provider: 'TronGrid Public API',
+        };
+      }
+    };
+
+    const fetchSol = async (): Promise<LiveChainTelemetry> => {
+      const started = Date.now();
+      try {
+        const data = (await fetchJsonWithTimeout('https://api.mainnet-beta.solana.com', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'getBlockHeight',
+            params: [],
+          }),
+        })) as { result?: number };
+        const block = typeof data?.result === 'number' ? data.result : null;
+        return {
+          id: 'sol',
+          name: 'Solana',
+          block,
+          metricLabel: 'Mainnet-Beta',
+          feeDisplay: '0.000005 SOL base',
+          status: block !== null ? 'Live' : 'Offline',
+          latencyMs: Date.now() - started,
+          provider: 'Solana Mainnet RPC',
+        };
+      } catch {
+        return {
+          id: 'sol',
+          name: 'Solana',
+          block: null,
+          metricLabel: '—',
+          feeDisplay: 'Unavailable',
+          status: 'Offline',
+          latencyMs: Date.now() - started,
+          provider: 'Solana Mainnet RPC',
+        };
+      }
+    };
+
+    const fetchBtc = async (): Promise<LiveChainTelemetry> => {
+      const started = Date.now();
+      try {
+        const [heightTxt, fees] = await Promise.all([
+          fetchTextWithTimeout('https://mempool.space/api/blocks/tip/height'),
+          fetchJsonWithTimeout('https://mempool.space/api/v1/fees/recommended') as Promise<{
+            halfHourFee?: number;
+            fastestFee?: number;
+          }>,
+        ]);
+        const block = Number.parseInt(heightTxt.trim(), 10);
+        const satVb =
+          typeof fees?.halfHourFee === 'number'
+            ? fees.halfHourFee
+            : typeof fees?.fastestFee === 'number'
+            ? fees.fastestFee
+            : null;
+        return {
+          id: 'btc',
+          name: 'Bitcoin',
+          block: Number.isFinite(block) ? block : null,
+          metricLabel: satVb !== null ? `${satVb} sat/vB` : '—',
+          feeDisplay: satVb !== null ? `${satVb} sat/vB` : 'Unavailable',
+          status: Number.isFinite(block) ? 'Live' : 'Offline',
+          latencyMs: Date.now() - started,
+          provider: 'mempool.space',
+        };
+      } catch {
+        return {
+          id: 'btc',
+          name: 'Bitcoin',
+          block: null,
+          metricLabel: '—',
+          feeDisplay: 'Unavailable',
+          status: 'Offline',
+          latencyMs: Date.now() - started,
+          provider: 'mempool.space',
+        };
+      }
+    };
+
+    const chains = await Promise.all([
+      fetchTron(),
+      fetchEvmTelemetry(
+        'bsc',
+        'BNB (BEP20)',
+        'https://bsc-rpc.publicnode.com',
+        'PublicNode BSC RPC',
+        'Gwei'
+      ),
+      fetchEvmTelemetry(
+        'eth',
+        'Ethereum (ERC20)',
+        'https://ethereum-rpc.publicnode.com',
+        'PublicNode ETH RPC',
+        'Gwei'
+      ),
+      fetchSol(),
+      fetchBtc(),
+    ]);
+
+    const updatedAt = new Date().toISOString();
+    chainTelemetryCache = { updatedAt, chains, cachedAt: Date.now() };
+    res.json({ updatedAt, cached: false, chains });
+  });
+
+  app.get('/api/verify-tx', async (req, res) => {
+    const rawNetwork = typeof req.query.network === 'string' ? req.query.network.toUpperCase() : '';
+    const txHash = typeof req.query.txHash === 'string' ? req.query.txHash.trim() : '';
+
+    if (!txHash || txHash.length < 16 || txHash.length > 128 || !/^[a-zA-Z0-9]+$/.test(txHash)) {
+      res.status(400).json({
+        verified: false,
+        status: 'invalid',
+        message: 'Provide a valid alphanumeric transaction hash (16–128 chars).',
+      });
+      return;
+    }
+
+    try {
+      if (rawNetwork.includes('BTC') || rawNetwork.includes('BITCOIN')) {
+        if (!/^[a-fA-F0-9]{64}$/.test(txHash)) {
+          res.json({
+            verified: false,
+            status: 'invalid',
+            message: 'Bitcoin txids must be 64 hexadecimal characters.',
+          });
+          return;
+        }
+        const data = (await fetchJsonWithTimeout(
+          `https://mempool.space/api/tx/${txHash}`
+        )) as { status?: { confirmed?: boolean; block_height?: number } };
+        const confirmed = Boolean(data?.status?.confirmed);
+        res.json({
+          verified: confirmed,
+          status: confirmed ? 'confirmed' : 'pending',
+          blockNumber: data?.status?.block_height ?? null,
+          explorerUrl: `https://mempool.space/tx/${txHash}`,
+          message: confirmed
+            ? `Confirmed on Bitcoin block #${data?.status?.block_height ?? 'unknown'}.`
+            : 'Transaction found in Bitcoin mempool (awaiting confirmation).',
+        });
+        return;
+      }
+
+      if (rawNetwork.includes('TRC') || rawNetwork.includes('TRON')) {
+        if (!/^[a-fA-F0-9]{64}$/.test(txHash)) {
+          res.json({
+            verified: false,
+            status: 'invalid',
+            message: 'TRON txids must be 64 hexadecimal characters.',
+          });
+          return;
+        }
+        const data = (await fetchJsonWithTimeout(
+          'https://api.trongrid.io/wallet/gettransactioninfobyid',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ value: txHash }),
+          }
+        )) as { blockNumber?: number; receipt?: { result?: string } };
+        if (!data || !data.blockNumber) {
+          res.json({
+            verified: false,
+            status: 'not_found',
+            explorerUrl: `https://tronscan.org/#/transaction/${txHash}`,
+            message: 'Transaction not found on TRON mainnet yet.',
+          });
+          return;
+        }
+        const succeeded = !data.receipt?.result || data.receipt.result === 'SUCCESS';
+        res.json({
+          verified: succeeded,
+          status: succeeded ? 'confirmed' : 'failed',
+          blockNumber: data.blockNumber,
+          explorerUrl: `https://tronscan.org/#/transaction/${txHash}`,
+          message: succeeded
+            ? `Confirmed on TRON block #${data.blockNumber}.`
+            : `TRON receipt reported status: ${data.receipt?.result}.`,
+        });
+        return;
+      }
+
+      if (
+        rawNetwork.includes('BEP') ||
+        rawNetwork.includes('BSC') ||
+        rawNetwork.includes('ERC') ||
+        rawNetwork.includes('ETH') ||
+        rawNetwork.includes('USDC')
+      ) {
+        if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
+          res.json({
+            verified: false,
+            status: 'invalid',
+            message: 'EVM transaction hashes must start with 0x followed by 64 hex chars.',
+          });
+          return;
+        }
+        const isBsc = rawNetwork.includes('BEP') || rawNetwork.includes('BSC');
+        const rpcUrl = isBsc
+          ? 'https://bsc-rpc.publicnode.com'
+          : 'https://ethereum-rpc.publicnode.com';
+        const explorerBase = isBsc ? 'https://bscscan.com/tx/' : 'https://etherscan.io/tx/';
+        const data = (await fetchJsonWithTimeout(rpcUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'eth_getTransactionReceipt',
+            params: [txHash],
+          }),
+        })) as { result?: { status?: string; blockNumber?: string } | null };
+        if (!data?.result) {
+          res.json({
+            verified: false,
+            status: 'not_found',
+            explorerUrl: `${explorerBase}${txHash}`,
+            message: `Receipt not found on ${isBsc ? 'BNB Chain' : 'Ethereum'} yet.`,
+          });
+          return;
+        }
+        const ok = data.result.status === '0x1';
+        const blk = data.result.blockNumber
+          ? Number.parseInt(data.result.blockNumber, 16)
+          : null;
+        res.json({
+          verified: ok,
+          status: ok ? 'confirmed' : 'failed',
+          blockNumber: blk,
+          explorerUrl: `${explorerBase}${txHash}`,
+          message: ok
+            ? `Confirmed on ${isBsc ? 'BNB Chain' : 'Ethereum'} block #${blk ?? 'unknown'}.`
+            : 'Transaction reverted on-chain.',
+        });
+        return;
+      }
+
+      res.status(400).json({
+        verified: false,
+        status: 'unsupported',
+        message: 'Unsupported network for automatic on-chain lookup.',
+      });
+    } catch {
+      res.status(502).json({
+        verified: false,
+        status: 'unavailable',
+        message: 'Public blockchain API is temporarily unreachable; admin can review manually.',
+      });
+    }
+  });
+
   app.post('/api/gemini/chat', async (req, res) => {
     const caller = await verifyFirebaseCaller(req, res);
     if (!caller) return;

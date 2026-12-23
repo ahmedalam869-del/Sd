@@ -1,0 +1,1921 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#050B14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="SD VAULTS" />
+  <title>SD VAULTS — Digital Assets, Real Estate & Global Commerce</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #050B14;
+      color: #F8FAFC;
+      font-family: 'Inter', sans-serif;
+      margin: 0;
+      overflow-x: hidden;
+    }
+    .glass-card {
+      background: rgba(11, 21, 38, 0.72);
+      border: 1px solid rgba(56, 189, 248, 0.14);
+      backdrop-filter: blur(12px);
+    }
+    .hero-glow {
+      background:
+        radial-gradient(circle at 75% 30%, rgba(14, 165, 233, 0.18), transparent 42%),
+        radial-gradient(circle at 20% 70%, rgba(16, 185, 129, 0.14), transparent 45%);
+    }
+    @keyframes floatCoin {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-10px); }
+    }
+    .float-coin {
+      animation: floatCoin 4.5s ease-in-out infinite;
+    }
+    /* Native Mobile Frame Mode */
+    body.native-frame-mode {
+      background: radial-gradient(circle at top, #0c1f35, #03070f 70%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 16px;
+      overflow: hidden;
+    }
+    body.native-frame-mode #siteShell {
+      width: 412px;
+      max-width: 100%;
+      height: 860px;
+      max-height: calc(100vh - 32px);
+      border-radius: 38px;
+      border: 6px solid #1e293b;
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(16, 185, 129, 0.3);
+      overflow-y: auto;
+      overflow-x: hidden;
+      position: relative;
+      background-color: #050B14;
+      padding-bottom: 84px;
+    }
+    body.native-frame-mode #nativeBottomDock {
+      display: flex !important;
+      position: sticky;
+      bottom: 0;
+      left: 0;
+      right: 0;
+    }
+    @media (max-width: 767px) {
+      #siteShell {
+        padding-bottom: 76px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="siteShell" class="w-full min-h-screen relative">
+
+    <!-- NAVBAR -->
+    <header class="sticky top-0 z-40 bg-[#050B14]/85 backdrop-blur-xl border-b border-slate-800/80">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+        <!-- Brand -->
+        <a href="#home" class="flex items-center gap-2.5 shrink-0">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-sky-500 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+            <span class="text-slate-950 font-black text-sm">SD</span>
+          </div>
+          <span class="text-base font-extrabold tracking-tight text-white">SD<span class="text-emerald-400"> VAULTS</span></span>
+        </a>
+
+        <!-- Desktop Links -->
+        <nav class="hidden lg:flex items-center gap-1">
+          <a href="#home" class="px-4 py-1.5 rounded-full text-xs font-bold bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950">Home</a>
+          <a href="#about" class="px-3.5 py-1.5 rounded-full text-xs font-semibold text-slate-300 hover:text-white transition">About Us</a>
+          <a href="#ecosystem" class="px-3.5 py-1.5 rounded-full text-xs font-semibold text-slate-300 hover:text-white transition">Ecosystem</a>
+          <a href="#partnerships" class="px-3.5 py-1.5 rounded-full text-xs font-semibold text-slate-300 hover:text-white transition">Partnerships</a>
+          <a href="#news" class="px-3.5 py-1.5 rounded-full text-xs font-semibold text-slate-300 hover:text-white transition">News</a>
+          <a href="#contact" class="px-3.5 py-1.5 rounded-full text-xs font-semibold text-slate-300 hover:text-white transition">Contact Us</a>
+        </nav>
+
+        <!-- Actions -->
+        <div class="hidden md:flex items-center gap-2 shrink-0">
+          <a href="#trading" class="px-3.5 py-2 rounded-full text-xs font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 transition flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> Live Prices
+          </a>
+          <button type="button" onclick="openSiteWalletModal('deposit')" class="px-3.5 py-2 rounded-full text-xs font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 transition inline-flex items-center gap-1.5">
+            <i data-lucide="wallet" class="w-3.5 h-3.5"></i> Wallet
+          </button>
+          <button type="button" onclick="openSiteDbModal()" class="px-3.5 py-2 rounded-full text-xs font-bold text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 hover:bg-cyan-500/20 transition inline-flex items-center gap-1.5">
+            <i data-lucide="database" class="w-3.5 h-3.5"></i> Database
+          </button>
+          <button type="button" onclick="openAdminLoginModal()" id="adminNavBtn" class="px-3.5 py-2 rounded-full text-xs font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 hover:bg-amber-500/20 transition inline-flex items-center gap-1.5">
+            <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i> Admin
+          </button>
+          <button type="button" onclick="openAppInstallModal()" class="px-3.5 py-2 rounded-full text-xs font-bold text-teal-300 bg-teal-500/10 border border-teal-500/30 hover:bg-teal-500/20 transition inline-flex items-center gap-1.5">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i> Get App
+          </button>
+          <button type="button" onclick="toggleSiteNativeView()" id="siteNativeBtn" class="px-3.5 py-2 rounded-full text-xs font-bold text-sky-300 bg-sky-500/10 border border-sky-500/30 hover:bg-sky-500/20 transition inline-flex items-center gap-1.5">
+            <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+            <span id="siteNativeLabel">Native View</span>
+          </button>
+          <button type="button" id="siteAuthBtn" onclick="openSiteAuthModal('signin')" class="px-4 py-2 rounded-full text-xs font-bold bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 hover:from-emerald-300 hover:to-sky-400 transition">Login / Sign Up</button>
+        </div>
+
+        <!-- Mobile Menu Button -->
+        <button type="button" onclick="toggleMobileMenu()" class="lg:hidden p-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-white">
+          <i data-lucide="menu" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Mobile Dropdown -->
+      <div id="mobileMenu" class="hidden lg:hidden px-4 pb-4 pt-2 border-t border-slate-800/80 bg-[#070E1A] space-y-1">
+        <a href="#home" onclick="toggleMobileMenu()" class="block px-4 py-2.5 rounded-xl text-sm font-semibold text-white hover:bg-slate-900">Home</a>
+        <a href="#about" onclick="toggleMobileMenu()" class="block px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-900">About Us</a>
+        <a href="#ecosystem" onclick="toggleMobileMenu()" class="block px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-900">Ecosystem</a>
+        <a href="#partnerships" onclick="toggleMobileMenu()" class="block px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-900">Partnerships</a>
+        <a href="#trading" onclick="toggleMobileMenu()" class="block px-4 py-2.5 rounded-xl text-sm font-bold text-emerald-400 hover:bg-slate-900">Live Prices</a>
+        <button type="button" onclick="openSiteWalletModal('deposit'); toggleMobileMenu();" class="w-full text-left px-4 py-2.5 rounded-xl text-sm font-bold text-emerald-300 hover:bg-slate-900">Deposit &amp; Withdraw</button>
+        <button type="button" onclick="openSiteDbModal(); toggleMobileMenu();" class="w-full text-left px-4 py-2.5 rounded-xl text-sm font-bold text-cyan-300 hover:bg-slate-900">Database Explorer</button>
+        <button type="button" onclick="openAdminLoginModal(); toggleMobileMenu();" class="w-full text-left px-4 py-2.5 rounded-xl text-sm font-bold text-amber-300 hover:bg-slate-900">Admin Login</button>
+        <button type="button" onclick="openAppInstallModal(); toggleMobileMenu();" class="w-full text-left px-4 py-2.5 rounded-xl text-sm font-bold text-teal-300 hover:bg-slate-900">Install App (Mobile / Desktop)</button>
+        <button type="button" onclick="toggleSiteNativeView(); toggleMobileMenu();" class="w-full text-left px-4 py-2.5 rounded-xl text-sm font-bold text-sky-400 hover:bg-slate-900">Toggle Native Mobile View</button>
+        <button type="button" onclick="openSiteAuthModal('signin'); toggleMobileMenu();" class="w-full text-left px-4 py-2.5 rounded-xl text-sm font-bold text-emerald-300 hover:bg-slate-900">Login / Sign Up</button>
+        <a href="#contact" onclick="toggleMobileMenu()" class="block px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-900">Contact Us</a>
+      </div>
+    </header>
+
+    <!-- HERO SECTION -->
+    <section id="home" class="relative hero-glow overflow-hidden border-b border-slate-800/60">
+      <canvas id="heroNetworkCanvas" class="absolute inset-0 w-full h-full pointer-events-none opacity-60"></canvas>
+      <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-20 lg:pt-20 lg:pb-24 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <!-- Left Copy -->
+        <div class="lg:col-span-7 space-y-6">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            Global Digital Assets Ecosystem
+          </div>
+          <h1 class="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-[1.08] text-white">
+            Building the Future of
+            <span class="bg-gradient-to-r from-emerald-400 to-sky-400 bg-clip-text text-transparent">Digital Assets</span>,
+            Real Estate &amp; Global Commerce.
+          </h1>
+          <p class="text-sm sm:text-base text-slate-300 max-w-xl leading-relaxed">
+            Welcome to <strong class="text-white">SD VAULTS</strong> — a worldwide crypto solutions ecosystem connecting digital assets, real-world infrastructure, and global e-commerce powered by innovation, utility, and sustainable growth.
+          </p>
+          <div class="flex flex-wrap items-center gap-3 pt-1">
+            <a href="#ecosystem" class="px-6 py-3 rounded-full bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 font-extrabold text-sm shadow-lg shadow-emerald-500/20 hover:from-emerald-300 hover:to-sky-400 transition inline-flex items-center gap-2">
+              Explore Our Ecosystem <i data-lucide="arrow-right" class="w-4 h-4"></i>
+            </a>
+            <button type="button" onclick="openSiteWalletModal('deposit')" class="px-6 py-3 rounded-full bg-slate-900/80 border border-emerald-500/40 text-emerald-300 font-bold text-sm hover:bg-slate-800 transition inline-flex items-center gap-2">
+              <i data-lucide="wallet" class="w-4 h-4"></i> Deposit / Withdraw
+            </button>
+            <a href="#trading" class="px-6 py-3 rounded-full bg-slate-900/80 border border-sky-500/40 text-sky-300 font-bold text-sm hover:bg-slate-800 transition inline-flex items-center gap-2">
+              <i data-lucide="activity" class="w-4 h-4"></i> Live Price Feed
+            </a>
+          </div>
+        </div>
+
+        <!-- Right Coin Graphic -->
+        <div class="lg:col-span-5 flex items-center justify-center">
+          <div class="relative w-64 h-64 sm:w-80 sm:h-80 flex items-center justify-center float-coin">
+            <div class="absolute inset-0 rounded-full bg-gradient-to-br from-emerald-500/25 via-sky-500/20 to-transparent blur-3xl"></div>
+            <div class="relative w-48 h-48 sm:w-60 sm:h-60 rounded-full bg-gradient-to-br from-emerald-400 via-sky-500 to-blue-600 p-1.5 shadow-2xl shadow-sky-500/30">
+              <div class="w-full h-full rounded-full bg-[#070E1A] flex flex-col items-center justify-center border border-emerald-400/40">
+                <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-emerald-400 to-sky-500 flex items-center justify-center text-slate-950 font-black text-3xl sm:text-4xl shadow-lg">
+                  SD
+                </div>
+                <span class="mt-3 text-xs font-mono font-bold tracking-[0.2em] text-emerald-400">SD VAULTS</span>
+                <span class="text-[10px] font-mono text-sky-300 mt-0.5">500M MAX SUPPLY</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4-Stat KPI Ribbon -->
+      <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12">
+        <div class="glass-card rounded-2xl p-5 sm:p-6 grid grid-cols-2 lg:grid-cols-4 gap-6 divide-y lg:divide-y-0 lg:divide-x divide-slate-800/80">
+          <div class="flex items-center gap-3.5 pt-2 lg:pt-0">
+            <div class="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+              <i data-lucide="coins" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <div class="text-xl font-black text-white">500M</div>
+              <div class="text-[11px] text-slate-400">Max SLV Supply</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-3.5 pt-2 lg:pt-0 lg:pl-6">
+            <div class="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0">
+              <i data-lucide="layers" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <div class="text-xl font-black text-white">3 Pillars</div>
+              <div class="text-[11px] text-slate-400">Integrated Ecosystem</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-3.5 pt-4 lg:pt-0 lg:pl-6">
+            <div class="w-11 h-11 rounded-xl bg-teal-500/15 border border-teal-500/30 flex items-center justify-center text-teal-400 shrink-0">
+              <i data-lucide="building-2" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <div class="text-xl font-black text-white">Global</div>
+              <div class="text-[11px] text-slate-400">Town Development</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-3.5 pt-4 lg:pt-0 lg:pl-6">
+            <div class="w-11 h-11 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400 shrink-0">
+              <i data-lucide="shopping-cart" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <div class="text-xl font-black text-white">24/7</div>
+              <div class="text-[11px] text-slate-400">E-Commerce Utility</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- REAL-TIME CRYPTO PRICE TRACKER (VIEW ONLY: UP & DOWN) -->
+    <section id="trading" class="py-16 sm:py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full space-y-6">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-widest text-emerald-400">Live Market API</span>
+          <h2 class="text-2xl sm:text-3xl font-black text-white mt-1">Real-Time Crypto &amp; Stock Market</h2>
+          <p class="text-xs sm:text-sm text-slate-400 mt-1">Live CoinGecko Crypto API + simulated Stock Market ticks (view-only).</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="inline-flex p-1 rounded-full bg-[#050B14] border border-slate-800 gap-1">
+            <button type="button" id="mktTabCrypto" onclick="switchMarketTab('crypto')" class="px-3.5 py-1.5 rounded-full text-[11px] font-bold bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 transition">Crypto</button>
+            <button type="button" id="mktTabStocks" onclick="switchMarketTab('stocks')" class="px-3.5 py-1.5 rounded-full text-[11px] font-bold text-slate-400 hover:text-white transition">Stocks</button>
+          </div>
+          <div id="liveApiBadge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-mono font-bold">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Connecting API...
+          </div>
+        </div>
+      </div>
+
+      <!-- Coin / Stock Selector Cards -->
+      <div id="coinTickerGrid" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"></div>
+
+      <!-- Main Live Chart Card -->
+      <div class="glass-card rounded-2xl p-5 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/80 pb-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 id="activeChartPair" class="text-lg sm:text-xl font-black text-white">BTC / USDT</h3>
+              <span id="activeChartBadge" class="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-emerald-500/15 text-emerald-400">▲ +0.00%</span>
+            </div>
+            <div id="activeChartPrice" class="text-2xl sm:text-3xl font-mono font-extrabold text-white mt-1">$0.00</div>
+          </div>
+          <div class="flex items-center gap-6 text-xs">
+            <div>
+              <div class="text-slate-500">24h High</div>
+              <div id="activeChartHigh" class="font-mono font-bold text-emerald-400 mt-0.5">$0.00</div>
+            </div>
+            <div>
+              <div class="text-slate-500">24h Low</div>
+              <div id="activeChartLow" class="font-mono font-bold text-rose-400 mt-0.5">$0.00</div>
+            </div>
+          </div>
+        </div>
+        <div class="w-full h-64 sm:h-80 relative">
+          <canvas id="livePriceChart" class="w-full h-full block"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABOUT US -->
+    <section id="about" class="py-16 sm:py-20 bg-[#070E1A]/60 border-y border-slate-800/60">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-2 gap-10 items-center">
+        <div class="space-y-4">
+          <span class="text-xs font-bold uppercase tracking-widest text-sky-400">About SD VAULTS</span>
+          <h2 class="text-2xl sm:text-3xl font-black text-white">Connecting Blockchain Utility with Real-World Value</h2>
+          <p class="text-sm text-slate-300 leading-relaxed">
+            SD VAULTS is designed to bridge next-generation digital asset management with tangible infrastructure and global commerce. Our ecosystem prioritizes security, transparent reporting, and sustainable long-term utility.
+          </p>
+          <div class="grid grid-cols-2 gap-3 pt-2">
+            <div class="p-4 rounded-xl bg-[#050B14] border border-slate-800">
+              <div class="text-emerald-400 font-bold text-sm">Heavy Security</div>
+              <div class="text-xs text-slate-400 mt-1">PIN, 2FA, Anti-Phishing &amp; Audit Logs</div>
+            </div>
+            <div class="p-4 rounded-xl bg-[#050B14] border border-slate-800">
+              <div class="text-sky-400 font-bold text-sm">Global Utility</div>
+              <div class="text-xs text-slate-400 mt-1">USDT-ready infrastructure &amp; payouts</div>
+            </div>
+          </div>
+        </div>
+        <div class="glass-card rounded-2xl p-6 sm:p-8 space-y-4">
+          <h3 class="text-lg font-bold text-white">Why Choose SD VAULTS?</h3>
+          <ul class="space-y-3 text-sm text-slate-300">
+            <li class="flex items-start gap-3"><i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-400 shrink-0 mt-0.5"></i> Unified member CRM, referral tracking, and real-time analytics.</li>
+            <li class="flex items-start gap-3"><i data-lucide="check-circle-2" class="w-5 h-5 text-sky-400 shrink-0 mt-0.5"></i> Transparent wallet allocation with multi-layer security controls.</li>
+            <li class="flex items-start gap-3"><i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-400 shrink-0 mt-0.5"></i> Designed for both desktop command centers and native mobile access.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3 ECOSYSTEM PILLARS -->
+    <section id="ecosystem" class="py-16 sm:py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+      <div class="text-center max-w-2xl mx-auto space-y-2">
+        <span class="text-xs font-bold uppercase tracking-widest text-emerald-400">Ecosystem</span>
+        <h2 class="text-2xl sm:text-3xl font-black text-white">Our 3 Core Pillars</h2>
+        <p class="text-sm text-slate-400">Built to deliver sustainable value across digital finance, real assets, and commerce.</p>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <div class="glass-card rounded-2xl p-6 space-y-3 hover:border-emerald-500/40 transition">
+          <div class="w-12 h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+            <i data-lucide="wallet" class="w-6 h-6"></i>
+          </div>
+          <h3 class="text-lg font-bold text-white">1. Digital Assets</h3>
+          <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">Secure USDT-focused vaults, staking rewards, and live market price visibility in one clean portal.</p>
+        </div>
+        <div class="glass-card rounded-2xl p-6 space-y-3 hover:border-sky-500/40 transition">
+          <div class="w-12 h-12 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400">
+            <i data-lucide="building" class="w-6 h-6"></i>
+          </div>
+          <h3 class="text-lg font-bold text-white">2. Real Estate &amp; Infra</h3>
+          <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">Long-term town development and infrastructure projects backed by transparent treasury tracking.</p>
+        </div>
+        <div class="glass-card rounded-2xl p-6 space-y-3 hover:border-teal-500/40 transition">
+          <div class="w-12 h-12 rounded-xl bg-teal-500/15 border border-teal-500/30 flex items-center justify-center text-teal-400">
+            <i data-lucide="globe" class="w-6 h-6"></i>
+          </div>
+          <h3 class="text-lg font-bold text-white">3. Global Commerce</h3>
+          <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">Borderless e-commerce utility, partner referral programs, and instant digital settlements.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- OUR MOTIVE OF DEVELOPMENT -->
+    <section id="motive" class="py-16 sm:py-20 bg-[#050B14] border-t border-slate-800/60">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+        <div class="text-center max-w-2xl mx-auto space-y-2">
+          <span class="text-xs font-bold uppercase tracking-widest text-sky-400">Our Mission &amp; Impact</span>
+          <h2 class="text-2xl sm:text-3xl font-black text-white">Our Motive of Development</h2>
+          <p class="text-sm text-slate-400">Driving sustainable, real-world progress by empowering communities and entrepreneurs across four key sectors.</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <!-- Education -->
+          <div class="glass-card rounded-2xl p-6 space-y-3 hover:border-emerald-500/40 transition">
+            <div class="w-12 h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+              <i data-lucide="graduation-cap" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-lg font-bold text-white">Education</h3>
+            <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">Expanding access to modern digital literacy, skill development programs, and career-ready training for the next generation.</p>
+          </div>
+
+          <!-- Infrastructure -->
+          <div class="glass-card rounded-2xl p-6 space-y-3 hover:border-sky-500/40 transition">
+            <div class="w-12 h-12 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400">
+              <i data-lucide="building-2" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-lg font-bold text-white">Infrastructure</h3>
+            <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">Building resilient roads, commercial spaces, and smart town infrastructure to connect growing regional hubs.</p>
+          </div>
+
+          <!-- E-Commerce -->
+          <div class="glass-card rounded-2xl p-6 space-y-3 hover:border-teal-500/40 transition">
+            <div class="w-12 h-12 rounded-xl bg-teal-500/15 border border-teal-500/30 flex items-center justify-center text-teal-400">
+              <i data-lucide="shopping-bag" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-lg font-bold text-white">E-Commerce</h3>
+            <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">Creating borderless digital marketplaces that link local producers with global buyers and fast, transparent settlements.</p>
+          </div>
+
+          <!-- Small Businesses -->
+          <div class="glass-card rounded-2xl p-6 space-y-3 hover:border-blue-500/40 transition">
+            <div class="w-12 h-12 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400">
+              <i data-lucide="store" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-lg font-bold text-white">Small Businesses</h3>
+            <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">Supporting MSMEs and local entrepreneurs with accessible growth tools, digital payment rails, and scalable commerce support.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- GLOBAL COMPLIANCE & LAWS OF ALL COUNTRIES -->
+    <section id="laws" class="py-16 sm:py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div class="space-y-1.5 max-w-2xl">
+          <span class="text-xs font-bold uppercase tracking-widest text-emerald-400">Global Compliance &amp; Legal</span>
+          <h2 class="text-2xl sm:text-3xl font-black text-white">Crypto &amp; Digital Asset Laws Worldwide</h2>
+          <p class="text-xs sm:text-sm text-slate-400">Summary of regulatory status, licensing bodies, and KYC/AML rules across major countries and regions.</p>
+        </div>
+        <div class="w-full sm:w-72 relative">
+          <i data-lucide="search" class="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+          <input id="lawsSearchInput" type="text" oninput="renderGlobalLaws()" placeholder="Search country or regulator..." class="w-full pl-10 pr-4 py-2 rounded-full bg-[#070E1A] border border-slate-700 text-xs text-white focus:border-emerald-400 focus:outline-none" />
+        </div>
+      </div>
+
+      <!-- Region Filter Pills -->
+      <div id="lawsRegionFilters" class="flex flex-wrap gap-2">
+        <button type="button" onclick="setLawsRegion('All', this)" class="laws-region-btn px-3.5 py-1.5 rounded-full text-xs font-bold bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 transition">All Regions</button>
+        <button type="button" onclick="setLawsRegion('Asia', this)" class="laws-region-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#070E1A] border border-slate-800 text-slate-300 hover:text-white transition">Asia</button>
+        <button type="button" onclick="setLawsRegion('Europe', this)" class="laws-region-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#070E1A] border border-slate-800 text-slate-300 hover:text-white transition">Europe</button>
+        <button type="button" onclick="setLawsRegion('Americas', this)" class="laws-region-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#070E1A] border border-slate-800 text-slate-300 hover:text-white transition">Americas</button>
+        <button type="button" onclick="setLawsRegion('Middle East', this)" class="laws-region-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#070E1A] border border-slate-800 text-slate-300 hover:text-white transition">Middle East</button>
+        <button type="button" onclick="setLawsRegion('Africa', this)" class="laws-region-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#070E1A] border border-slate-800 text-slate-300 hover:text-white transition">Africa</button>
+        <button type="button" onclick="setLawsRegion('Oceania', this)" class="laws-region-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#070E1A] border border-slate-800 text-slate-300 hover:text-white transition">Oceania</button>
+      </div>
+
+      <!-- Country Cards Grid -->
+      <div id="globalLawsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+
+      <p class="text-[11px] text-slate-500 text-center pt-2">
+        Disclaimer: Regulatory information is for educational summary only and does not constitute legal or tax advice. Users are responsible for complying with their local laws.
+      </p>
+    </section>
+
+    <!-- PARTNERSHIPS & NEWS -->
+    <section id="partnerships" class="py-16 bg-[#070E1A]/60 border-y border-slate-800/60">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <div class="space-y-4">
+          <span class="text-xs font-bold uppercase tracking-widest text-sky-400">Partnerships</span>
+          <h2 class="text-2xl font-black text-white">Global Alliances &amp; Growth</h2>
+          <p class="text-sm text-slate-400 leading-relaxed">We collaborate with forward-thinking merchants, infrastructure developers, and technology partners worldwide.</p>
+          <div class="grid grid-cols-2 gap-3">
+            <div class="p-4 rounded-xl bg-[#050B14] border border-slate-800 text-xs font-bold text-slate-300">Strategic Exchanges</div>
+            <div class="p-4 rounded-xl bg-[#050B14] border border-slate-800 text-xs font-bold text-slate-300">Infra Developers</div>
+            <div class="p-4 rounded-xl bg-[#050B14] border border-slate-800 text-xs font-bold text-slate-300">Payment Gateways</div>
+            <div class="p-4 rounded-xl bg-[#050B14] border border-slate-800 text-xs font-bold text-slate-300">E-Commerce Hubs</div>
+          </div>
+        </div>
+        <div id="news" class="space-y-4">
+          <span class="text-xs font-bold uppercase tracking-widest text-emerald-400">News &amp; Updates</span>
+          <h2 class="text-2xl font-black text-white">Latest Announcements</h2>
+          <div class="space-y-3">
+            <div class="glass-card rounded-xl p-4">
+              <div class="text-[10px] font-mono text-emerald-400">DEC 2026</div>
+              <div class="text-sm font-bold text-white mt-0.5">SD VAULTS Live Market Tracker &amp; Native Mobile View Released</div>
+            </div>
+            <div class="glass-card rounded-xl p-4">
+              <div class="text-[10px] font-mono text-sky-400">NOV 2026</div>
+              <div class="text-sm font-bold text-white mt-0.5">Heavy Security Suite with 2FA, PIN Lock &amp; OTP Verification Live</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONTACT SECTION -->
+    <section id="contact" class="py-16 sm:py-20 max-w-3xl mx-auto px-4 sm:px-6">
+      <div class="glass-card rounded-2xl p-6 sm:p-8 space-y-5">
+        <div class="text-center space-y-1">
+          <span class="text-xs font-bold uppercase tracking-widest text-emerald-400">Contact Us</span>
+          <h2 class="text-2xl font-black text-white">Connect With SD VAULTS</h2>
+          <p class="text-xs text-slate-400">Have questions about our ecosystem or partnerships? Send us a message.</p>
+        </div>
+        <form onsubmit="handleContactSubmit(event)" class="space-y-3.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <input id="contactName" type="text" required placeholder="Your Full Name" class="w-full px-4 py-2.5 rounded-xl bg-[#050B14] border border-slate-700 text-sm text-white focus:border-emerald-400 focus:outline-none" />
+            <input id="contactEmail" type="email" required placeholder="Email Address" class="w-full px-4 py-2.5 rounded-xl bg-[#050B14] border border-slate-700 text-sm text-white focus:border-emerald-400 focus:outline-none" />
+          </div>
+          <textarea id="contactMsg" rows="3" required placeholder="How can we help?" class="w-full px-4 py-2.5 rounded-xl bg-[#050B14] border border-slate-700 text-sm text-white focus:border-emerald-400 focus:outline-none"></textarea>
+          <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 font-extrabold text-sm hover:from-emerald-300 hover:to-sky-400 transition">Send Message</button>
+          <div id="contactStatus" class="hidden text-center text-xs font-semibold text-emerald-400">Message received! Our team will get back to you shortly.</div>
+        </form>
+      </div>
+    </section>
+
+    <!-- DATA FEED & CRYPTO GATEWAY -->
+    <section id="gateway" class="py-16 sm:py-20 bg-[#070E1A]/60 border-y border-slate-800/60">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <div class="space-y-1.5 max-w-2xl">
+            <span class="text-xs font-bold uppercase tracking-widest text-sky-400">Infrastructure &amp; API</span>
+            <h2 class="text-2xl sm:text-3xl font-black text-white">Live Data Feed &amp; Crypto Gateway</h2>
+            <p class="text-xs sm:text-sm text-slate-400">Real-time blockchain network telemetry and instant USDT payment gateway for merchants and e-commerce.</p>
+          </div>
+          <span class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-mono font-bold">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Gateway Online • 99.98% Uptime
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <!-- Left: Live Blockchain Data Feed -->
+          <div class="lg:col-span-7 glass-card rounded-2xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-800/80 flex items-center justify-between">
+              <div class="flex items-center gap-2 text-sm font-bold text-white">
+                <i data-lucide="database" class="w-4 h-4 text-sky-400"></i> Blockchain Data Feed
+              </div>
+              <span class="text-[10px] font-mono text-slate-400">Updated every 3s</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="text-[10px] uppercase tracking-wider text-slate-500 bg-[#050B14]">
+                  <tr>
+                    <th class="px-5 py-3">Network</th>
+                    <th class="px-5 py-3">Block Height</th>
+                    <th class="px-5 py-3">TPS</th>
+                    <th class="px-5 py-3">Avg Fee</th>
+                    <th class="px-5 py-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="gatewayDataFeedBody" class="divide-y divide-slate-800/60 font-mono"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Right: Crypto Payment Gateway Checkout Simulator -->
+          <div class="lg:col-span-5 glass-card rounded-2xl p-5 sm:p-6 space-y-4">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2 text-sm font-bold text-white">
+                <i data-lucide="credit-card" class="w-4 h-4 text-emerald-400"></i> Crypto Payment Gateway
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">USDT ONLY</span>
+            </div>
+            <p class="text-xs text-slate-400">Generate a live merchant payment invoice or test instant settlement via TRC20, BEP20, or ERC20.</p>
+            <form onsubmit="handleGatewayCheckout(event)" class="space-y-3">
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-400 mb-1">Merchant / Order ID</label>
+                <input id="gwOrderId" type="text" value="INV-SD-2026" required class="w-full px-3.5 py-2 rounded-xl bg-[#050B14] border border-slate-700 text-xs font-mono text-white focus:border-emerald-400 focus:outline-none" />
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-400 mb-1">Amount (USDT)</label>
+                  <input id="gwAmount" type="number" min="1" step="0.01" value="150.00" required class="w-full px-3.5 py-2 rounded-xl bg-[#050B14] border border-slate-700 text-xs font-mono text-white focus:border-emerald-400 focus:outline-none" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-400 mb-1">Network</label>
+                  <select id="gwNetwork" class="w-full px-3.5 py-2 rounded-xl bg-[#050B14] border border-slate-700 text-xs font-bold text-white focus:border-emerald-400 focus:outline-none">
+                    <option value="TRC20">TRC20 (~$1 fee)</option>
+                    <option value="BEP20">BEP20 (~$0.2 fee)</option>
+                    <option value="ERC20">ERC20 (~$3 fee)</option>
+                  </select>
+                </div>
+              </div>
+              <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 font-extrabold text-xs hover:from-emerald-300 hover:to-sky-400 transition">Create Payment Link</button>
+            </form>
+            <div id="gwInvoiceResult" class="hidden p-3.5 rounded-xl bg-[#050B14] border border-emerald-500/30 space-y-1.5 text-xs"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FOOTER -->
+    <footer class="border-t border-slate-800/80 py-10 px-4 text-center space-y-5">
+      <div class="max-w-4xl mx-auto space-y-3">
+        <div class="text-xs font-bold uppercase tracking-widest text-emerald-400">Connect With Our Community</div>
+        <div class="flex flex-wrap items-center justify-center gap-2.5">
+          <a href="https://t.me/" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-full bg-[#070E1A] border border-slate-800 hover:border-sky-400/60 text-xs font-semibold text-slate-300 hover:text-sky-400 transition inline-flex items-center gap-1.5">
+            <i data-lucide="send" class="w-3.5 h-3.5"></i> Telegram
+          </a>
+          <a href="https://x.com/" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-full bg-[#070E1A] border border-slate-800 hover:border-slate-500 text-xs font-semibold text-slate-300 hover:text-white transition inline-flex items-center gap-1.5">
+            <i data-lucide="twitter" class="w-3.5 h-3.5"></i> X / Twitter
+          </a>
+          <a href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-full bg-[#070E1A] border border-slate-800 hover:border-pink-400/60 text-xs font-semibold text-slate-300 hover:text-pink-400 transition inline-flex items-center gap-1.5">
+            <i data-lucide="instagram" class="w-3.5 h-3.5"></i> Instagram
+          </a>
+          <a href="https://www.youtube.com/" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-full bg-[#070E1A] border border-slate-800 hover:border-rose-400/60 text-xs font-semibold text-slate-300 hover:text-rose-400 transition inline-flex items-center gap-1.5">
+            <i data-lucide="youtube" class="w-3.5 h-3.5"></i> YouTube
+          </a>
+          <a href="https://discord.com/" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-full bg-[#070E1A] border border-slate-800 hover:border-indigo-400/60 text-xs font-semibold text-slate-300 hover:text-indigo-400 transition inline-flex items-center gap-1.5">
+            <i data-lucide="message-circle" class="w-3.5 h-3.5"></i> Discord
+          </a>
+          <a href="https://www.linkedin.com/" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-full bg-[#070E1A] border border-slate-800 hover:border-blue-400/60 text-xs font-semibold text-slate-300 hover:text-blue-400 transition inline-flex items-center gap-1.5">
+            <i data-lucide="linkedin" class="w-3.5 h-3.5"></i> LinkedIn
+          </a>
+          <a href="https://whatsapp.com/" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-full bg-[#070E1A] border border-slate-800 hover:border-emerald-400/60 text-xs font-semibold text-slate-300 hover:text-emerald-400 transition inline-flex items-center gap-1.5">
+            <i data-lucide="phone" class="w-3.5 h-3.5"></i> WhatsApp
+          </a>
+        </div>
+      </div>
+      <div class="text-xs text-slate-500">
+        &copy; 2026 <span class="text-emerald-400 font-bold">SD VAULTS</span>. All rights reserved. Prices shown are simulated for demonstration.
+      </div>
+    </footer>
+
+    <!-- NATIVE MOBILE BOTTOM NAVIGATION DOCK -->
+    <nav id="nativeBottomDock" class="md:hidden fixed bottom-0 inset-x-0 z-50 h-16 px-2 bg-[#070E1A]/95 backdrop-blur-xl border-t border-slate-800/90 flex items-center justify-around">
+      <a href="#home" class="flex flex-col items-center justify-center gap-1 flex-1 text-[10px] font-semibold text-emerald-400">
+        <i data-lucide="home" class="w-5 h-5"></i>
+        <span>Home</span>
+      </a>
+      <a href="#about" class="flex flex-col items-center justify-center gap-1 flex-1 text-[10px] font-semibold text-slate-400 hover:text-white">
+        <i data-lucide="info" class="w-5 h-5"></i>
+        <span>About</span>
+      </a>
+      <a href="#trading" class="flex flex-col items-center justify-center gap-1 flex-1 text-[10px] font-semibold text-emerald-300">
+        <div class="w-10 h-10 -mt-5 rounded-full bg-gradient-to-br from-emerald-400 to-sky-500 text-slate-950 flex items-center justify-center shadow-lg shadow-emerald-500/30 border-4 border-[#070E1A]">
+          <i data-lucide="activity" class="w-5 h-5"></i>
+        </div>
+        <span>Live</span>
+      </a>
+      <a href="#ecosystem" class="flex flex-col items-center justify-center gap-1 flex-1 text-[10px] font-semibold text-slate-400 hover:text-white">
+        <i data-lucide="layers" class="w-5 h-5"></i>
+        <span>Ecosystem</span>
+      </a>
+      <a href="#contact" class="flex flex-col items-center justify-center gap-1 flex-1 text-[10px] font-semibold text-slate-400 hover:text-white">
+        <i data-lucide="mail" class="w-5 h-5"></i>
+        <span>Contact</span>
+      </a>
+    </nav>
+
+    <!-- LOGIN & SIGN UP MODAL -->
+    <div id="siteAuthModal" class="hidden fixed inset-0 z-[70] bg-[#03070F]/85 backdrop-blur-md flex items-center justify-center p-4">
+      <div class="w-full max-w-sm glass-card rounded-2xl p-6 border border-emerald-500/30 shadow-2xl space-y-5 relative">
+        <button type="button" onclick="closeSiteAuthModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+
+        <div class="text-center space-y-1">
+          <div class="w-10 h-10 mx-auto rounded-xl bg-gradient-to-br from-emerald-400 to-sky-500 flex items-center justify-center text-slate-950 font-black text-sm shadow-lg shadow-emerald-500/20">SD</div>
+          <h3 class="text-lg font-black text-white">SD <span class="text-emerald-400">VAULTS</span> Account</h3>
+          <p id="siteAuthSub" class="text-xs text-slate-400">Sign in to access your member profile</p>
+        </div>
+
+        <div class="grid grid-cols-2 p-1 rounded-xl bg-[#050B14] border border-slate-800 gap-1">
+          <button type="button" id="siteTabIn" onclick="switchSiteAuthTab('signin')" class="py-2 rounded-lg text-xs font-bold bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 transition">Sign In</button>
+          <button type="button" id="siteTabUp" onclick="switchSiteAuthTab('signup')" class="py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">Sign Up</button>
+        </div>
+
+        <div id="siteAuthMsg" class="hidden text-center text-xs font-semibold px-3 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300"></div>
+
+        <!-- Sign In Form -->
+        <form id="siteSignInForm" onsubmit="handleSiteSignIn(event)" class="space-y-3">
+          <input id="siteInEmail" type="text" required placeholder="Email or Mobile Number" class="w-full px-4 py-2.5 rounded-xl bg-[#050B14] border border-slate-700 text-sm text-white focus:border-emerald-400 focus:outline-none" />
+          <input id="siteInPass" type="password" required placeholder="Password" class="w-full px-4 py-2.5 rounded-xl bg-[#050B14] border border-slate-700 text-sm text-white focus:border-emerald-400 focus:outline-none" />
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 font-extrabold text-sm hover:from-emerald-300 hover:to-sky-400 transition">Sign In</button>
+        </form>
+
+        <!-- Sign Up Form -->
+        <form id="siteSignUpForm" onsubmit="handleSiteSignUp(event)" class="hidden space-y-3">
+          <input id="siteUpName" type="text" required placeholder="Full Name" class="w-full px-4 py-2.5 rounded-xl bg-[#050B14] border border-slate-700 text-sm text-white focus:border-emerald-400 focus:outline-none" />
+          <input id="siteUpEmail" type="text" required placeholder="Email or Mobile Number" class="w-full px-4 py-2.5 rounded-xl bg-[#050B14] border border-slate-700 text-sm text-white focus:border-emerald-400 focus:outline-none" />
+          <input id="siteUpRef" type="text" placeholder="Referral Code (Optional)" class="w-full px-4 py-2.5 rounded-xl bg-[#050B14] border border-emerald-500/40 text-sm font-mono uppercase text-emerald-300 focus:border-sky-400 focus:outline-none" />
+          <input id="siteUpPass" type="password" required minlength="4" placeholder="Create Password (min. 4 chars)" class="w-full px-4 py-2.5 rounded-xl bg-[#050B14] border border-slate-700 text-sm text-white focus:border-emerald-400 focus:outline-none" />
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 font-extrabold text-sm hover:from-emerald-300 hover:to-sky-400 transition">Create Account</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- DEPOSIT & WITHDRAW WALLET MODAL -->
+    <div id="siteWalletModal" class="hidden fixed inset-0 z-[75] bg-[#03070F]/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+      <div class="w-full max-w-4xl glass-card rounded-2xl p-5 sm:p-6 border border-emerald-500/30 shadow-2xl space-y-5 relative max-h-[92vh] overflow-y-auto">
+        <button type="button" onclick="closeSiteWalletModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+
+        <!-- Header -->
+        <div class="flex flex-wrap items-center justify-between gap-3 pr-8">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 to-sky-500 flex items-center justify-center text-slate-950 shadow-lg shadow-emerald-500/20">
+              <i data-lucide="wallet" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h3 class="text-base sm:text-lg font-black text-white">SD <span class="text-emerald-400">VAULTS</span> Member Wallet</h3>
+              <p class="text-[11px] text-slate-400">Balance: <strong id="siteWalletBalance" class="font-mono text-emerald-300">$0.00 USDT</strong></p>
+            </div>
+          </div>
+          <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-400 border border-sky-500/30">CRM PANEL</span>
+        </div>
+
+        <!-- Member ID & Status Banner (from screenshot) -->
+        <div class="p-3.5 rounded-xl bg-[#050B14] border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2.5 text-xs">
+            <span class="text-slate-400">Member ID: <strong id="panelMemberId" class="font-mono text-emerald-400">TT4V58</strong></span>
+            <span class="text-slate-700 hidden sm:inline">|</span>
+            <span class="text-slate-400">Status:</span>
+            <span id="panelStatusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">
+              <span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span> Inactive
+            </span>
+          </div>
+          <button type="button" id="panelActivateBtn" onclick="activateSiteMemberID()" class="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-emerald-400 to-sky-500 hover:from-emerald-300 hover:to-sky-400 text-slate-950 font-bold text-[11px] inline-flex items-center gap-1.5 transition">
+            <i data-lucide="zap" class="w-3.5 h-3.5"></i> Activate ID
+          </button>
+        </div>
+
+        <!-- 6 KPI Stat Cards (3x2 Grid) -->
+        <div class="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
+          <div class="p-3.5 rounded-xl bg-[#050B14] border border-slate-800 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Income Wallet</div>
+              <div id="panelIncomeWallet" class="text-base sm:text-lg font-mono font-bold text-white mt-0.5">$0.00</div>
+              <div class="text-[10px] text-slate-500">Available to withdraw</div>
+            </div>
+            <div class="w-9 h-9 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+              <i data-lucide="wallet" class="w-4 h-4"></i>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-[#050B14] border border-slate-800 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Activation Wallet</div>
+              <div id="panelActivationWallet" class="text-base sm:text-lg font-mono font-bold text-white mt-0.5">$0.00</div>
+              <div class="text-[10px] text-slate-500">Deposits &amp; staking only</div>
+            </div>
+            <div class="w-9 h-9 rounded-lg bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0">
+              <i data-lucide="zap" class="w-4 h-4"></i>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-[#050B14] border border-slate-800 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Earning</div>
+              <div id="panelTotalEarning" class="text-base sm:text-lg font-mono font-bold text-white mt-0.5">$0.00</div>
+              <div class="text-[10px] text-slate-500">Total earnings to date</div>
+            </div>
+            <div class="w-9 h-9 rounded-lg bg-teal-500/15 border border-teal-500/30 flex items-center justify-center text-teal-400 shrink-0">
+              <i data-lucide="trending-up" class="w-4 h-4"></i>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-[#050B14] border border-slate-800 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Staked</div>
+              <div id="panelTotalStaked" class="text-base sm:text-lg font-mono font-bold text-white mt-0.5">$0.00</div>
+              <div class="text-[10px] text-slate-500">Active staked balance</div>
+            </div>
+            <div class="w-9 h-9 rounded-lg bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0">
+              <i data-lucide="coins" class="w-4 h-4"></i>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-[#050B14] border border-slate-800 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Level Earning</div>
+              <div id="panelLevelEarning" class="text-base sm:text-lg font-mono font-bold text-white mt-0.5">$0.00</div>
+              <div class="text-[10px] text-slate-500">Network level earnings</div>
+            </div>
+            <div class="w-9 h-9 rounded-lg bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400 shrink-0">
+              <i data-lucide="layers" class="w-4 h-4"></i>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-[#050B14] border border-slate-800 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Available SLV</div>
+              <div id="panelSlvBalance" class="text-base sm:text-lg font-mono font-bold text-white mt-0.5">0.0000 SLV</div>
+              <div class="text-[10px] text-slate-500">0.02% auto-credit</div>
+            </div>
+            <div class="w-9 h-9 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+              <i data-lucide="gem" class="w-4 h-4"></i>
+            </div>
+          </div>
+        </div>
+
+        <!-- Personal Referral Link Strip -->
+        <div class="p-3.5 rounded-xl bg-[#050B14] border border-slate-800 flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <div class="flex-1 min-w-0">
+            <div class="text-[10px] font-bold text-slate-400 mb-1 flex items-center gap-1.5">
+              <i data-lucide="share-2" class="w-3.5 h-3.5 text-emerald-400"></i> Your Personal Referral Link
+            </div>
+            <input id="panelRefLink" type="text" readonly value="https://sdvaults.site/register?ref=TT4V58" class="w-full px-3 py-1.5 rounded-lg bg-[#0B1526] border border-slate-800 text-[11px] font-mono text-slate-300 focus:outline-none" />
+          </div>
+          <button type="button" onclick="copySiteRefLink()" class="shrink-0 sm:mt-4 px-4 py-2 rounded-lg bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 font-bold text-xs inline-flex items-center justify-center gap-1.5">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Link
+          </button>
+        </div>
+
+        <!-- Deposit / Withdraw Tabs -->
+        <div class="grid grid-cols-2 p-1 rounded-xl bg-[#050B14] border border-slate-800 gap-1">
+          <button type="button" id="siteWalletTabDep" onclick="switchSiteWalletTab('deposit')" class="py-2 rounded-lg text-xs font-bold bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 transition">Deposit</button>
+          <button type="button" id="siteWalletTabWit" onclick="switchSiteWalletTab('withdraw')" class="py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">Withdraw</button>
+        </div>
+
+        <div id="siteWalletMsg" class="hidden text-center text-xs font-semibold px-3 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300"></div>
+
+        <!-- Deposit Form -->
+        <form id="siteDepositForm" onsubmit="handleSiteDeposit(event)" class="space-y-3">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-400 mb-1">Network (USDT Only)</label>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" onclick="selectSiteNet('TRC20', this)" class="site-net-btn py-1.5 rounded-lg text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">TRC20</button>
+              <button type="button" onclick="selectSiteNet('BEP20', this)" class="site-net-btn py-1.5 rounded-lg text-[11px] font-bold bg-[#050B14] text-slate-400 border border-slate-800">BEP20</button>
+              <button type="button" onclick="selectSiteNet('ERC20', this)" class="site-net-btn py-1.5 rounded-lg text-[11px] font-bold bg-[#050B14] text-slate-400 border border-slate-800">ERC20</button>
+            </div>
+          </div>
+          <div class="p-3 rounded-xl bg-[#050B14] border border-slate-800 space-y-1.5">
+            <div class="text-[10px] text-slate-500">Deposit Address (<span id="siteDepNetLabel" class="text-sky-400 font-bold">TRC20</span>)</div>
+            <div class="flex items-center justify-between gap-2">
+              <span id="siteDepAddr" class="text-[11px] font-mono text-white truncate">TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE</span>
+              <button type="button" onclick="copySiteDepAddr()" class="shrink-0 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-emerald-300">Copy</button>
+            </div>
+          </div>
+          <input id="siteDepAmount" type="number" min="10" step="0.01" required placeholder="Amount in USDT (min. 10)" class="w-full px-4 py-2.5 rounded-xl bg-[#050B14] border border-slate-700 text-sm font-mono text-white focus:border-emerald-400 focus:outline-none" />
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 font-extrabold text-sm hover:from-emerald-300 hover:to-sky-400 transition">Confirm Deposit</button>
+        </form>
+
+        <!-- Withdraw Form -->
+        <form id="siteWithdrawForm" onsubmit="handleSiteWithdraw(event)" class="hidden space-y-3">
+          <input id="siteWitAddress" type="text" required placeholder="Destination USDT Address (TRC20 / BEP20)" class="w-full px-4 py-2.5 rounded-xl bg-[#050B14] border border-slate-700 text-xs font-mono text-white focus:border-sky-400 focus:outline-none" />
+          <input id="siteWitAmount" type="number" min="10" step="0.01" required placeholder="Amount in USDT (min. 10)" class="w-full px-4 py-2.5 rounded-xl bg-[#050B14] border border-slate-700 text-sm font-mono text-white focus:border-sky-400 focus:outline-none" />
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-sky-400 to-emerald-400 text-slate-950 font-extrabold text-sm hover:from-sky-300 hover:to-emerald-300 transition">Request Withdrawal</button>
+        </form>
+
+        <!-- Recent History -->
+        <div class="pt-2 border-t border-slate-800/80 space-y-2">
+          <div class="text-[11px] font-bold text-slate-400">Recent Payouts &amp; Withdrawals</div>
+          <div id="siteWalletTxList" class="space-y-1.5 max-h-36 overflow-y-auto text-[11px]"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- DATABASE EXPLORER MODAL -->
+    <div id="siteDbModal" class="hidden fixed inset-0 z-[80] bg-[#03070F]/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+      <div class="w-full max-w-4xl glass-card rounded-2xl p-5 sm:p-6 border border-cyan-500/30 shadow-2xl space-y-4 relative max-h-[90vh] overflow-y-auto">
+        <button type="button" onclick="closeSiteDbModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pr-8">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-400 to-emerald-400 flex items-center justify-center text-slate-950 shadow-lg">
+              <i data-lucide="database" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h3 class="text-base sm:text-lg font-black text-white">SD <span class="text-cyan-400">VAULTS</span> Database</h3>
+              <p class="text-[11px] text-slate-400">Persistent collections for Users, Wallet Transactions, Gateway Invoices &amp; Messages</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="exportSiteDatabase()" class="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold hover:bg-emerald-500/25 transition inline-flex items-center gap-1.5">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> Export JSON
+            </button>
+            <button type="button" onclick="clearSiteDatabase()" class="px-3 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[11px] font-bold hover:bg-rose-500/25 transition">Clear All</button>
+          </div>
+        </div>
+
+        <!-- Collection Stats -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+          <div class="p-3 rounded-xl bg-[#050B14] border border-slate-800">
+            <div class="text-slate-500 text-[10px] uppercase font-bold">Users</div>
+            <div id="dbStatUsers" class="text-lg font-mono font-bold text-white mt-0.5">0</div>
+          </div>
+          <div class="p-3 rounded-xl bg-[#050B14] border border-slate-800">
+            <div class="text-slate-500 text-[10px] uppercase font-bold">Transactions</div>
+            <div id="dbStatTxs" class="text-lg font-mono font-bold text-emerald-400 mt-0.5">0</div>
+          </div>
+          <div class="p-3 rounded-xl bg-[#050B14] border border-slate-800">
+            <div class="text-slate-500 text-[10px] uppercase font-bold">Invoices</div>
+            <div id="dbStatInvoices" class="text-lg font-mono font-bold text-sky-400 mt-0.5">0</div>
+          </div>
+          <div class="p-3 rounded-xl bg-[#050B14] border border-slate-800">
+            <div class="text-slate-500 text-[10px] uppercase font-bold">Messages</div>
+            <div id="dbStatMessages" class="text-lg font-mono font-bold text-cyan-400 mt-0.5">0</div>
+          </div>
+        </div>
+
+        <!-- Add Quick Record -->
+        <form onsubmit="addQuickDbRecord(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+          <select id="dbQuickType" class="sm:col-span-3 px-3 py-2 rounded-xl bg-[#050B14] border border-slate-700 text-xs font-bold text-white focus:border-cyan-400 focus:outline-none">
+            <option value="users">User Record</option>
+            <option value="invoices">Invoice Record</option>
+            <option value="messages">Message Record</option>
+          </select>
+          <input id="dbQuickTitle" type="text" required placeholder="Name, Order ID, or Sender..." class="sm:col-span-4 px-3 py-2 rounded-xl bg-[#050B14] border border-slate-700 text-xs text-white focus:border-cyan-400 focus:outline-none" />
+          <input id="dbQuickDetail" type="text" required placeholder="Email, Amount (USDT), or Note..." class="sm:col-span-3 px-3 py-2 rounded-xl bg-[#050B14] border border-slate-700 text-xs text-white focus:border-cyan-400 focus:outline-none" />
+          <button type="submit" class="sm:col-span-2 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 font-extrabold text-xs hover:opacity-90 transition">+ Save</button>
+        </form>
+
+        <!-- Collection Table -->
+        <div class="bg-[#050B14] border border-slate-800 rounded-xl overflow-hidden">
+          <div class="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between text-[11px]">
+            <span class="font-bold text-slate-300">All Stored Records</span>
+            <span id="dbTotalLabel" class="font-mono text-cyan-400">0 rows</span>
+          </div>
+          <div class="overflow-x-auto max-h-64 overflow-y-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="text-[10px] uppercase tracking-wider text-slate-500 bg-[#070E1A]">
+                <tr>
+                  <th class="px-4 py-2.5">Collection</th>
+                  <th class="px-4 py-2.5">Title / ID</th>
+                  <th class="px-4 py-2.5">Detail</th>
+                  <th class="px-4 py-2.5">Timestamp</th>
+                  <th class="px-4 py-2.5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody id="siteDbTableBody" class="divide-y divide-slate-800/60"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ADMIN LOGIN & CONTROL PANEL MODAL -->
+    <div id="siteAdminModal" class="hidden fixed inset-0 z-[85] bg-[#03070F]/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+      <div class="w-full max-w-md glass-card rounded-2xl p-6 border border-amber-500/30 shadow-2xl space-y-5 relative">
+        <button type="button" onclick="closeAdminModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+
+        <!-- Admin Login View -->
+        <div id="adminLoginView" class="space-y-4">
+          <div class="text-center space-y-1.5">
+            <div class="w-11 h-11 mx-auto rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-slate-950 shadow-lg shadow-amber-500/20">
+              <i data-lucide="shield-check" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-lg font-black text-white">SD <span class="text-amber-400">VAULTS</span> Admin Login</h3>
+            <p class="text-xs text-slate-400">Restricted access — Administrator credentials required</p>
+            <div class="inline-block px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-[10px] font-mono text-amber-300">
+              Demo: admin@sdvaults.site / admin123
+            </div>
+          </div>
+
+          <div id="adminAuthError" class="hidden text-center text-xs font-semibold px-3 py-2 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-400"></div>
+
+          <form onsubmit="handleAdminLogin(event)" class="space-y-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-400 mb-1">Admin Email / ID</label>
+              <input id="adminEmailInput" type="text" required placeholder="admin@sdvaults.site" class="w-full px-4 py-2.5 rounded-xl bg-[#050B14] border border-slate-700 text-sm text-white focus:border-amber-400 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-400 mb-1">Admin Password</label>
+              <input id="adminPassInput" type="password" required placeholder="••••••••" class="w-full px-4 py-2.5 rounded-xl bg-[#050B14] border border-slate-700 text-sm text-white focus:border-amber-400 focus:outline-none" />
+            </div>
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-extrabold text-sm hover:from-amber-300 hover:to-orange-400 transition">Sign In as Admin</button>
+          </form>
+        </div>
+
+        <!-- Admin Dashboard View -->
+        <div id="adminPanelView" class="hidden space-y-4">
+          <div class="flex items-center justify-between pr-6">
+            <div>
+              <h3 class="text-base font-black text-white">Admin <span class="text-amber-400">Control Panel</span></h3>
+              <p class="text-[11px] text-emerald-400 font-semibold">● Authenticated as Administrator</p>
+            </div>
+            <button type="button" onclick="handleAdminLogout()" class="px-3 py-1 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[11px] font-bold hover:bg-rose-500/25">Logout</button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5 text-xs">
+            <div class="p-3 rounded-xl bg-[#050B14] border border-slate-800">
+              <div class="text-slate-500 text-[10px] uppercase font-bold">Total Users</div>
+              <div id="adminStatUsers" class="text-lg font-mono font-bold text-white mt-0.5">0</div>
+            </div>
+            <div class="p-3 rounded-xl bg-[#050B14] border border-slate-800">
+              <div class="text-slate-500 text-[10px] uppercase font-bold">Wallet Balance</div>
+              <div id="adminStatBalance" class="text-lg font-mono font-bold text-emerald-400 mt-0.5">$0.00</div>
+            </div>
+            <div class="p-3 rounded-xl bg-[#050B14] border border-slate-800">
+              <div class="text-slate-500 text-[10px] uppercase font-bold">Transactions</div>
+              <div id="adminStatTxs" class="text-lg font-mono font-bold text-sky-400 mt-0.5">0</div>
+            </div>
+            <div class="p-3 rounded-xl bg-[#050B14] border border-slate-800">
+              <div class="text-slate-500 text-[10px] uppercase font-bold">Messages</div>
+              <div id="adminStatMsgs" class="text-lg font-mono font-bold text-amber-400 mt-0.5">0</div>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <button type="button" onclick="closeAdminModal(); openSiteDbModal();" class="w-full py-2.5 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-bold text-xs hover:bg-cyan-500/25 transition">Open Full Database Explorer</button>
+            <button type="button" onclick="closeAdminModal(); openSiteWalletModal('deposit');" class="w-full py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold text-xs hover:bg-emerald-500/25 transition">Manage Member Wallet</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- APP & WEB INSTALL (PWA) MODAL -->
+    <div id="siteAppInstallModal" class="hidden fixed inset-0 z-[90] bg-[#03070F]/85 backdrop-blur-md flex items-center justify-center p-4">
+      <div class="w-full max-w-md glass-card rounded-2xl p-6 border border-teal-500/30 shadow-2xl space-y-5 relative">
+        <button type="button" onclick="closeAppInstallModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+
+        <div class="text-center space-y-1.5">
+          <div class="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-emerald-400 to-sky-500 flex items-center justify-center text-slate-950 font-black text-lg shadow-lg shadow-emerald-500/25">SD</div>
+          <h3 class="text-lg font-black text-white">SD <span class="text-emerald-400">VAULTS</span> App &amp; Web</h3>
+          <p class="text-xs text-slate-400">Install as a native-style app on Android, iOS, or Desktop — or continue on Web.</p>
+        </div>
+
+        <div class="grid grid-cols-1 gap-2.5 text-xs">
+          <div class="p-3.5 rounded-xl bg-[#050B14] border border-slate-800 flex items-start gap-3">
+            <i data-lucide="smartphone" class="w-5 h-5 text-emerald-400 shrink-0 mt-0.5"></i>
+            <div>
+              <div class="font-bold text-white">Android / Chrome App</div>
+              <div class="text-slate-400 mt-0.5">Tap browser menu (<strong class="text-white">⋮</strong>) → <strong class="text-emerald-300">Add to Home screen / Install App</strong>.</div>
+            </div>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[#050B14] border border-slate-800 flex items-start gap-3">
+            <i data-lucide="apple" class="w-5 h-5 text-sky-400 shrink-0 mt-0.5"></i>
+            <div>
+              <div class="font-bold text-white">iPhone / Safari App</div>
+              <div class="text-slate-400 mt-0.5">Tap <strong class="text-white">Share</strong> → <strong class="text-sky-300">Add to Home Screen</strong>.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-2.5">
+          <button type="button" id="pwaPromptBtn" onclick="triggerPwaInstall()" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 font-extrabold text-xs hover:from-emerald-300 hover:to-sky-400 transition">Install App Now</button>
+          <button type="button" onclick="closeAppInstallModal(); toggleSiteNativeView();" class="flex-1 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sky-300 font-bold text-xs hover:bg-slate-700 transition">Preview App View</button>
+        </div>
+        <div id="pwaInstallStatus" class="hidden text-center text-[11px] font-semibold text-emerald-400"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const TRADE_COINS = {
+      BTC: { name: 'Bitcoin', price: 96420.50, prev: 96420.50, base: 95200.00, history: [] },
+      ETH: { name: 'Ethereum', price: 3420.80, prev: 3420.80, base: 3380.00, history: [] },
+      SOL: { name: 'Solana', price: 214.35, prev: 214.35, base: 209.00, history: [] },
+      SD:  { name: 'SD Vault', price: 1.48, prev: 1.48, base: 1.42, history: [] }
+    };
+    const TRADE_STOCKS = {
+      AAPL: { name: 'Apple Inc.', price: 248.60, prev: 248.60, base: 245.10, history: [] },
+      NVDA: { name: 'NVIDIA Corp.', price: 142.30, prev: 142.30, base: 138.90, history: [] },
+      TSLA: { name: 'Tesla Inc.', price: 368.15, prev: 368.15, base: 362.00, history: [] },
+      MSFT: { name: 'Microsoft', price: 446.80, prev: 446.80, base: 441.50, history: [] }
+    };
+    let activeMarket = 'crypto';
+    let activeCoin = 'BTC';
+    let apiStatusText = 'Simulated Live';
+
+    function getActiveMarketMap() {
+      return activeMarket === 'stocks' ? TRADE_STOCKS : TRADE_COINS;
+    }
+
+    window.switchMarketTab = function switchMarketTab(tab) {
+      activeMarket = tab === 'stocks' ? 'stocks' : 'crypto';
+      activeCoin = activeMarket === 'stocks' ? 'AAPL' : 'BTC';
+      const cBtn = document.getElementById('mktTabCrypto');
+      const sBtn = document.getElementById('mktTabStocks');
+      if (cBtn && sBtn) {
+        cBtn.className = activeMarket === 'crypto'
+          ? 'px-3.5 py-1.5 rounded-full text-[11px] font-bold bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 transition'
+          : 'px-3.5 py-1.5 rounded-full text-[11px] font-bold text-slate-400 hover:text-white transition';
+        sBtn.className = activeMarket === 'stocks'
+          ? 'px-3.5 py-1.5 rounded-full text-[11px] font-bold bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 transition'
+          : 'px-3.5 py-1.5 rounded-full text-[11px] font-bold text-slate-400 hover:text-white transition';
+      }
+      renderTradingUI();
+    };
+
+    function initTradeHistory() {
+      [TRADE_COINS, TRADE_STOCKS].forEach(map => {
+        Object.keys(map).forEach(sym => {
+          const c = map[sym];
+          c.history = [];
+          let p = c.price * 0.992;
+          for (let i = 0; i < 40; i++) {
+            p = Math.max(0.05, p + (Math.random() - 0.49) * (c.price * 0.005));
+            c.history.push(p);
+          }
+          c.price = c.history[c.history.length - 1];
+          c.prev = c.history[c.history.length - 2];
+        });
+      });
+    }
+
+    async function fetchLiveCryptoApi() {
+      const badge = document.getElementById('liveApiBadge');
+      try {
+        const res = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd&include_24hr_change=true');
+        if (!res.ok) throw new Error('API rate limit');
+        const data = await res.json();
+        if (data.bitcoin?.usd) {
+          TRADE_COINS.BTC.prev = TRADE_COINS.BTC.price;
+          TRADE_COINS.BTC.price = data.bitcoin.usd;
+          TRADE_COINS.BTC.base = data.bitcoin.usd / (1 + (data.bitcoin.usd_24h_change || 0) / 100);
+          TRADE_COINS.BTC.history.push(data.bitcoin.usd);
+          if (TRADE_COINS.BTC.history.length > 45) TRADE_COINS.BTC.history.shift();
+        }
+        if (data.ethereum?.usd) {
+          TRADE_COINS.ETH.prev = TRADE_COINS.ETH.price;
+          TRADE_COINS.ETH.price = data.ethereum.usd;
+          TRADE_COINS.ETH.base = data.ethereum.usd / (1 + (data.ethereum.usd_24h_change || 0) / 100);
+          TRADE_COINS.ETH.history.push(data.ethereum.usd);
+          if (TRADE_COINS.ETH.history.length > 45) TRADE_COINS.ETH.history.shift();
+        }
+        if (data.solana?.usd) {
+          TRADE_COINS.SOL.prev = TRADE_COINS.SOL.price;
+          TRADE_COINS.SOL.price = data.solana.usd;
+          TRADE_COINS.SOL.base = data.solana.usd / (1 + (data.solana.usd_24h_change || 0) / 100);
+          TRADE_COINS.SOL.history.push(data.solana.usd);
+          if (TRADE_COINS.SOL.history.length > 45) TRADE_COINS.SOL.history.shift();
+        }
+        apiStatusText = 'Live API Connected';
+        if (badge) badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Live API Connected';
+      } catch {
+        apiStatusText = 'Live Feed (Fallback)';
+        if (badge) badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span> Live Feed (Fallback)';
+      }
+      renderTradingUI();
+    }
+
+    function fmtPrice(p) {
+      return p < 10 ? '$' + p.toFixed(4) : '$' + p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function selectCoin(sym) {
+      activeCoin = sym;
+      renderTradingUI();
+    }
+
+    function renderTradingUI() {
+      const map = getActiveMarketMap();
+      const pairSuffix = activeMarket === 'stocks' ? 'USD' : 'USDT';
+      const grid = document.getElementById('coinTickerGrid');
+      if (grid) {
+        grid.innerHTML = Object.keys(map).map(sym => {
+          const c = map[sym];
+          const pct = ((c.price - c.base) / c.base) * 100;
+          const isUp = pct >= 0;
+          const isActive = sym === activeCoin;
+          return `
+            <button type="button" onclick="selectCoin('${sym}')" class="text-left p-4 rounded-2xl border transition ${isActive ? 'bg-slate-900 border-emerald-400/70 shadow-lg shadow-emerald-500/10' : 'glass-card hover:border-sky-500/40'}">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-extrabold text-white">${sym}/${pairSuffix}</span>
+                <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full ${isUp ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'}">
+                  ${isUp ? '▲' : '▼'} ${Math.abs(pct).toFixed(2)}%
+                </span>
+              </div>
+              <div class="text-lg sm:text-xl font-mono font-bold mt-2 ${c.price >= c.prev ? 'text-emerald-300' : 'text-rose-300'}">${fmtPrice(c.price)}</div>
+              <div class="text-[10px] text-slate-500 mt-0.5">${c.name}</div>
+            </button>
+          `;
+        }).join('');
+      }
+
+      const cur = map[activeCoin];
+      if (!cur) return;
+      const pct = ((cur.price - cur.base) / cur.base) * 100;
+      const isUp = pct >= 0;
+      const high = Math.max(...cur.history);
+      const low = Math.min(...cur.history);
+
+      document.getElementById('activeChartPair').textContent = `${activeCoin} / ${pairSuffix}`;
+      document.getElementById('activeChartPrice').textContent = fmtPrice(cur.price);
+      document.getElementById('activeChartHigh').textContent = fmtPrice(high);
+      document.getElementById('activeChartLow').textContent = fmtPrice(low);
+      const badge = document.getElementById('activeChartBadge');
+      badge.className = `px-2 py-0.5 rounded-full text-[11px] font-mono font-bold ${isUp ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'}`;
+      badge.textContent = `${isUp ? '▲ +' : '▼ '}${pct.toFixed(2)}%`;
+
+      drawTradeChart();
+    }
+
+    function drawTradeChart() {
+      const canvas = document.getElementById('livePriceChart');
+      if (!canvas || !canvas.parentElement) return;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.parentElement.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const data = getActiveMarketMap()[activeCoin]?.history || [];
+      if (!data.length) return;
+      const min = Math.min(...data) * 0.9992;
+      const max = Math.max(...data) * 1.0008;
+      const range = max - min || 1;
+      const padX = 10;
+      const padY = 16;
+      const w = rect.width - padX * 2;
+      const h = rect.height - padY * 2;
+
+      ctx.clearRect(0, 0, rect.width, rect.height);
+
+      // Subtle grid lines
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 4; i++) {
+        const y = padY + (h / 4) * i;
+        ctx.beginPath();
+        ctx.moveTo(padX, y);
+        ctx.lineTo(rect.width - padX, y);
+        ctx.stroke();
+      }
+
+      const isUp = data[data.length - 1] >= data[0];
+      const strokeCol = isUp ? '#34D399' : '#FB7185';
+      const grad = ctx.createLinearGradient(0, padY, 0, rect.height - padY);
+      grad.addColorStop(0, isUp ? 'rgba(16, 185, 129, 0.30)' : 'rgba(244, 63, 94, 0.28)');
+      grad.addColorStop(1, 'rgba(5, 11, 20, 0.0)');
+
+      ctx.beginPath();
+      data.forEach((val, idx) => {
+        const x = padX + (idx / (data.length - 1)) * w;
+        const y = padY + h - ((val - min) / range) * h;
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      ctx.lineTo(padX + w, rect.height - padY);
+      ctx.lineTo(padX, rect.height - padY);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+
+    function startLiveMarketFeed() {
+      initTradeHistory();
+      renderTradingUI();
+      fetchLiveCryptoApi();
+      setInterval(fetchLiveCryptoApi, 30000);
+      setInterval(() => {
+        [TRADE_COINS, TRADE_STOCKS].forEach(map => {
+          Object.keys(map).forEach(sym => {
+            const c = map[sym];
+            c.prev = c.price;
+            const delta = (Math.random() - 0.495) * (c.price * 0.0025);
+            c.price = Math.max(0.05, c.price + delta);
+            c.history.push(c.price);
+            if (c.history.length > 45) c.history.shift();
+          });
+        });
+        renderTradingUI();
+      }, 1500);
+    }
+
+    function initHeroCanvas() {
+      const canvas = document.getElementById('heroNetworkCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      let nodes = [];
+
+      const resize = () => {
+        canvas.width = canvas.offsetWidth;
+        canvas.height = canvas.offsetHeight;
+        nodes = Array.from({ length: 34 }, () => ({
+          x: Math.random() * canvas.width,
+          y: Math.random() * canvas.height,
+          vx: (Math.random() - 0.5) * 0.45,
+          vy: (Math.random() - 0.5) * 0.45
+        }));
+      };
+      resize();
+      window.addEventListener('resize', () => {
+        resize();
+        drawTradeChart();
+      });
+
+      const tick = () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        nodes.forEach((n, i) => {
+          n.x += n.vx;
+          n.y += n.vy;
+          if (n.x < 0 || n.x > canvas.width) n.vx *= -1;
+          if (n.y < 0 || n.y > canvas.height) n.vy *= -1;
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+          for (let j = i + 1; j < nodes.length; j++) {
+            const m = nodes[j];
+            const dist = Math.hypot(n.x - m.x, n.y - m.y);
+            if (dist < 130) {
+              ctx.strokeStyle = `rgba(16, 185, 129, ${(1 - dist / 130) * 0.25})`;
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(n.x, n.y);
+              ctx.lineTo(m.x, m.y);
+              ctx.stroke();
+            }
+          }
+        });
+        requestAnimationFrame(tick);
+      };
+      tick();
+    }
+
+    function toggleMobileMenu() {
+      const menu = document.getElementById('mobileMenu');
+      if (menu) menu.classList.toggle('hidden');
+    }
+
+    function handleContactSubmit(e) {
+      e.preventDefault();
+      const name = document.getElementById('contactName').value.trim();
+      const email = document.getElementById('contactEmail').value.trim();
+      const text = document.getElementById('contactMsg').value.trim();
+      saveDbRecord('messages', name, `${email} — ${text}`);
+      document.getElementById('contactName').value = '';
+      document.getElementById('contactEmail').value = '';
+      document.getElementById('contactMsg').value = '';
+      const status = document.getElementById('contactStatus');
+      status.classList.remove('hidden');
+      setTimeout(() => status.classList.add('hidden'), 4000);
+    }
+
+    window.toggleSiteNativeView = function toggleSiteNativeView() {
+      const isNative = document.body.classList.toggle('native-frame-mode');
+      const label = document.getElementById('siteNativeLabel');
+      if (label) label.textContent = isNative ? 'Desktop View' : 'Native View';
+      setTimeout(() => drawTradeChart(), 150);
+      if (window.lucide) lucide.createIcons();
+    };
+
+    const SITE_USER_KEY = 'sdvaults_site_user';
+
+    function updateSiteAuthButton() {
+      const btn = document.getElementById('siteAuthBtn');
+      if (!btn) return;
+      try {
+        const user = JSON.parse(localStorage.getItem(SITE_USER_KEY));
+        if (user && user.name) {
+          btn.textContent = `${user.name.split(' ')[0]} (Sign Out)`;
+          btn.onclick = handleSiteSignOut;
+          return;
+        }
+      } catch {}
+      btn.textContent = 'Login / Sign Up';
+      btn.onclick = () => openSiteAuthModal('signin');
+    }
+
+    window.openSiteAuthModal = function openSiteAuthModal(tab = 'signin') {
+      document.getElementById('siteAuthModal')?.classList.remove('hidden');
+      switchSiteAuthTab(tab);
+      if (window.lucide) lucide.createIcons();
+    };
+
+    window.closeSiteAuthModal = function closeSiteAuthModal() {
+      document.getElementById('siteAuthModal')?.classList.add('hidden');
+      document.getElementById('siteAuthMsg')?.classList.add('hidden');
+    };
+
+    window.switchSiteAuthTab = function switchSiteAuthTab(tab) {
+      const isIn = tab === 'signin';
+      document.getElementById('siteSignInForm')?.classList.toggle('hidden', !isIn);
+      document.getElementById('siteSignUpForm')?.classList.toggle('hidden', isIn);
+      document.getElementById('siteAuthSub').textContent = isIn
+        ? 'Sign in to access your member profile'
+        : 'Create your SD VAULTS account';
+      document.getElementById('siteTabIn').className = isIn
+        ? 'py-2 rounded-lg text-xs font-bold bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 transition'
+        : 'py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition';
+      document.getElementById('siteTabUp').className = !isIn
+        ? 'py-2 rounded-lg text-xs font-bold bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 transition'
+        : 'py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition';
+    };
+
+    window.handleSiteSignIn = function handleSiteSignIn(e) {
+      e.preventDefault();
+      const email = document.getElementById('siteInEmail').value.trim();
+      const user = { name: email.split('@')[0].toUpperCase() || 'MEMBER', email };
+      try { localStorage.setItem(SITE_USER_KEY, JSON.stringify(user)); } catch {}
+      saveDbRecord('users', user.name, user.email);
+      const msg = document.getElementById('siteAuthMsg');
+      msg.textContent = `Welcome back, ${user.name}!`;
+      msg.classList.remove('hidden');
+      updateSiteAuthButton();
+      setTimeout(closeSiteAuthModal, 900);
+    };
+
+    window.handleSiteSignUp = function handleSiteSignUp(e) {
+      e.preventDefault();
+      const name = document.getElementById('siteUpName').value.trim().toUpperCase();
+      const email = document.getElementById('siteUpEmail').value.trim();
+      const ref = document.getElementById('siteUpRef').value.trim().toUpperCase();
+      const user = { name, email, ref };
+      try { localStorage.setItem(SITE_USER_KEY, JSON.stringify(user)); } catch {}
+      saveDbRecord('users', name, `${email}${ref ? ' (Ref: ' + ref + ')' : ''}`);
+      const msg = document.getElementById('siteAuthMsg');
+      msg.textContent = `Account created for ${name}!`;
+      msg.classList.remove('hidden');
+      updateSiteAuthButton();
+      setTimeout(closeSiteAuthModal, 900);
+    };
+
+    window.handleSiteSignOut = function handleSiteSignOut() {
+      try { localStorage.removeItem(SITE_USER_KEY); } catch {}
+      updateSiteAuthButton();
+    };
+
+    const SITE_WALLET_KEY = 'sdvaults_site_wallet';
+    const SITE_NET_ADDRS = {
+      TRC20: 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE',
+      BEP20: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+      ERC20: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e'
+    };
+
+    function getSiteWallet() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(SITE_WALLET_KEY));
+        if (saved && typeof saved.balance === 'number') {
+          return { active: false, memberId: 'TT4V58', staked: 0, earning: 0, levelEarning: 0, slv: 0, ...saved };
+        }
+      } catch {}
+      return { balance: 0, active: false, memberId: 'TT4V58', staked: 0, earning: 0, levelEarning: 0, slv: 0, txs: [] };
+    }
+
+    function saveSiteWallet(w) {
+      try { localStorage.setItem(SITE_WALLET_KEY, JSON.stringify(w)); } catch {}
+    }
+
+    function renderSiteWallet() {
+      const w = getSiteWallet();
+      const fmt = v => `$${Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const balEl = document.getElementById('siteWalletBalance');
+      if (balEl) balEl.textContent = `${fmt(w.balance)} USDT`;
+
+      const pInc = document.getElementById('panelIncomeWallet');
+      const pAct = document.getElementById('panelActivationWallet');
+      const pEarn = document.getElementById('panelTotalEarning');
+      const pStk = document.getElementById('panelTotalStaked');
+      const pLvl = document.getElementById('panelLevelEarning');
+      const pSlv = document.getElementById('panelSlvBalance');
+      if (pInc) pInc.textContent = fmt(w.balance);
+      if (pAct) pAct.textContent = fmt(w.balance);
+      if (pEarn) pEarn.textContent = fmt(w.earning);
+      if (pStk) pStk.textContent = fmt(w.staked);
+      if (pLvl) pLvl.textContent = fmt(w.levelEarning);
+      if (pSlv) pSlv.textContent = `${Number(w.slv || 0).toFixed(4)} SLV`;
+
+      const badge = document.getElementById('panelStatusBadge');
+      const actBtn = document.getElementById('panelActivateBtn');
+      if (badge && actBtn) {
+        if (w.active) {
+          badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+          badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Active';
+          actBtn.textContent = 'Activated';
+          actBtn.classList.add('opacity-70');
+        } else {
+          badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30';
+          badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span> Inactive';
+        }
+      }
+
+      const list = document.getElementById('siteWalletTxList');
+      if (list) {
+        list.innerHTML = w.txs.length
+          ? w.txs.slice(0, 6).map(t => `
+            <div class="flex items-center justify-between px-3 py-2 rounded-lg bg-[#050B14] border border-slate-800/80">
+              <span class="font-semibold ${t.type === 'Deposit' ? 'text-emerald-400' : 'text-sky-400'}">${t.type} (${t.net})</span>
+              <span class="font-mono text-white">${t.type === 'Deposit' ? '+' : '-'}$${Number(t.amount).toFixed(2)}</span>
+            </div>
+          `).join('')
+          : '<div class="text-slate-500 text-center py-2">No transactions yet.</div>';
+      }
+    }
+
+    window.activateSiteMemberID = function activateSiteMemberID() {
+      const w = getSiteWallet();
+      if (w.active) return;
+      w.active = true;
+      saveSiteWallet(w);
+      renderSiteWallet();
+      const msg = document.getElementById('siteWalletMsg');
+      msg.className = 'text-center text-xs font-semibold px-3 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300';
+      msg.textContent = 'Member ID TT4V58 activated successfully!';
+      msg.classList.remove('hidden');
+    };
+
+    window.openSiteWalletModal = function openSiteWalletModal(tab = 'deposit') {
+      document.getElementById('siteWalletModal')?.classList.remove('hidden');
+      renderSiteWallet();
+      switchSiteWalletTab(tab);
+      if (window.lucide) lucide.createIcons();
+    };
+
+    window.closeSiteWalletModal = function closeSiteWalletModal() {
+      document.getElementById('siteWalletModal')?.classList.add('hidden');
+      document.getElementById('siteWalletMsg')?.classList.add('hidden');
+    };
+
+    window.switchSiteWalletTab = function switchSiteWalletTab(tab) {
+      const isDep = tab === 'deposit';
+      document.getElementById('siteDepositForm')?.classList.toggle('hidden', !isDep);
+      document.getElementById('siteWithdrawForm')?.classList.toggle('hidden', isDep);
+      const tabDep = document.getElementById('siteWalletTabDep');
+      const tabWit = document.getElementById('siteWalletTabWit');
+      if (tabDep) {
+        tabDep.className = isDep
+          ? 'py-2 rounded-lg text-xs font-bold bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 transition'
+          : 'py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition';
+      }
+      if (tabWit) {
+        tabWit.className = !isDep
+          ? 'py-2 rounded-lg text-xs font-bold bg-gradient-to-r from-sky-400 to-emerald-400 text-slate-950 transition'
+          : 'py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition';
+      }
+    };
+
+    window.selectSiteNet = function selectSiteNet(net, btn) {
+      const addr = SITE_NET_ADDRS[net] || SITE_NET_ADDRS.TRC20;
+      const lbl = document.getElementById('siteDepNetLabel');
+      const addrEl = document.getElementById('siteDepAddr');
+      if (lbl) lbl.textContent = net;
+      if (addrEl) addrEl.textContent = addr;
+      document.querySelectorAll('.site-net-btn').forEach(b => {
+        b.className = 'site-net-btn py-1.5 rounded-lg text-[11px] font-bold bg-[#050B14] text-slate-400 border border-slate-800';
+      });
+      if (btn) {
+        btn.className = 'site-net-btn py-1.5 rounded-lg text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+      }
+    };
+
+    window.copySiteDepAddr = function copySiteDepAddr() {
+      const addr = document.getElementById('siteDepAddr')?.textContent || '';
+      const ta = document.createElement('textarea');
+      ta.value = addr;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch {}
+      document.body.removeChild(ta);
+      const msg = document.getElementById('siteWalletMsg');
+      msg.className = 'text-center text-xs font-semibold px-3 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300';
+      msg.textContent = 'Deposit address copied!';
+      msg.classList.remove('hidden');
+    };
+
+    window.copySiteRefLink = function copySiteRefLink() {
+      const link = document.getElementById('panelRefLink')?.value || '';
+      const ta = document.createElement('textarea');
+      ta.value = link;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch {}
+      document.body.removeChild(ta);
+      const msg = document.getElementById('siteWalletMsg');
+      msg.className = 'text-center text-xs font-semibold px-3 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300';
+      msg.textContent = 'Referral link copied!';
+      msg.classList.remove('hidden');
+    };
+
+    window.handleSiteDeposit = function handleSiteDeposit(e) {
+      e.preventDefault();
+      const amt = parseFloat(document.getElementById('siteDepAmount').value);
+      const net = document.getElementById('siteDepNetLabel').textContent;
+      if (isNaN(amt) || amt < 10) return;
+      const w = getSiteWallet();
+      w.balance += amt;
+      w.txs.unshift({ type: 'Deposit', net, amount: amt, date: new Date().toLocaleDateString() });
+      saveSiteWallet(w);
+      document.getElementById('siteDepAmount').value = '';
+      renderSiteWallet();
+      const msg = document.getElementById('siteWalletMsg');
+      msg.className = 'text-center text-xs font-semibold px-3 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300';
+      msg.textContent = `Deposited $${amt.toFixed(2)} USDT via ${net}!`;
+      msg.classList.remove('hidden');
+    };
+
+    window.handleSiteWithdraw = function handleSiteWithdraw(e) {
+      e.preventDefault();
+      const amt = parseFloat(document.getElementById('siteWitAmount').value);
+      const addr = document.getElementById('siteWitAddress').value.trim();
+      const msg = document.getElementById('siteWalletMsg');
+      const w = getSiteWallet();
+      if (!addr || isNaN(amt) || amt < 10) return;
+      if (amt > w.balance) {
+        msg.className = 'text-center text-xs font-semibold px-3 py-2 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300';
+        msg.textContent = 'Insufficient USDT balance.';
+        msg.classList.remove('hidden');
+        return;
+      }
+      w.balance -= amt;
+      w.txs.unshift({ type: 'Withdraw', net: 'USDT', amount: amt, addr, date: new Date().toLocaleDateString() });
+      saveSiteWallet(w);
+      document.getElementById('siteWitAmount').value = '';
+      document.getElementById('siteWitAddress').value = '';
+      renderSiteWallet();
+      msg.className = 'text-center text-xs font-semibold px-3 py-2 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300';
+      msg.textContent = `Withdrawal of $${amt.toFixed(2)} USDT requested!`;
+      msg.classList.remove('hidden');
+    };
+
+      window.onload = function () {
+      document.body.classList.remove('native-frame-mode');
+      const label = document.getElementById('siteNativeLabel');
+      if (label) label.textContent = 'Native View';
+      updateSiteAuthButton();
+      initHeroCanvas();
+      startLiveMarketFeed();
+      renderGlobalLaws();
+      startGatewayDataFeed();
+      if (window.lucide) lucide.createIcons();
+    };
+
+    const GATEWAY_CHAINS = [
+      { name: 'TRON (TRC20)', block: 68412900, tps: 142, fee: '$0.85', status: 'Optimal' },
+      { name: 'BNB (BEP20)', block: 45198210, tps: 98, fee: '$0.18', status: 'Optimal' },
+      { name: 'Ethereum (ERC20)', block: 21450322, tps: 16, fee: '$2.40', status: 'Active' },
+      { name: 'Solana', block: 309884120, tps: 2450, fee: '$0.002', status: 'Optimal' },
+      { name: 'Bitcoin', block: 876120, tps: 7, fee: '$1.95', status: 'Active' }
+    ];
+
+    function renderGatewayDataFeed() {
+      const tbody = document.getElementById('gatewayDataFeedBody');
+      if (!tbody) return;
+      tbody.innerHTML = GATEWAY_CHAINS.map(ch => `
+        <tr>
+          <td class="px-5 py-3 font-sans font-bold text-white">${ch.name}</td>
+          <td class="px-5 py-3 text-sky-300">#${ch.block.toLocaleString('en-US')}</td>
+          <td class="px-5 py-3 text-slate-300">${ch.tps}</td>
+          <td class="px-5 py-3 text-emerald-400">${ch.fee}</td>
+          <td class="px-5 py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-sans font-bold bg-emerald-500/15 text-emerald-400">${ch.status}</span></td>
+        </tr>
+      `).join('');
+    }
+
+    function startGatewayDataFeed() {
+      renderGatewayDataFeed();
+      setInterval(() => {
+        GATEWAY_CHAINS.forEach(ch => {
+          if (Math.random() > 0.35) ch.block += 1;
+          const delta = Math.round((Math.random() - 0.5) * (ch.tps * 0.08));
+          ch.tps = Math.max(4, ch.tps + delta);
+        });
+        renderGatewayDataFeed();
+      }, 3000);
+    }
+
+    window.handleGatewayCheckout = function handleGatewayCheckout(e) {
+      e.preventDefault();
+      const orderId = document.getElementById('gwOrderId').value.trim();
+      const amt = parseFloat(document.getElementById('gwAmount').value) || 0;
+      const net = document.getElementById('gwNetwork').value;
+      const addr = SITE_NET_ADDRS[net] || SITE_NET_ADDRS.TRC20;
+      const box = document.getElementById('gwInvoiceResult');
+      if (!box) return;
+      box.innerHTML = `
+        <div class="flex items-center justify-between text-emerald-400 font-bold">
+          <span>Invoice Ready: ${orderId}</span>
+          <span>$${amt.toFixed(2)} USDT</span>
+        </div>
+        <div class="text-[11px] text-slate-400">Network: <strong class="text-sky-400">${net}</strong> • Instant Settlement</div>
+        <div class="text-[10px] font-mono text-slate-300 break-all bg-[#0B1526] p-2 rounded-lg border border-slate-800">${addr}</div>
+      `;
+      box.classList.remove('hidden');
+      saveDbRecord('invoices', orderId, `$${amt.toFixed(2)} USDT via ${net}`);
+    };
+
+    const SITE_DB_KEY = 'sdvaults_site_database_v1';
+
+    function getSiteDb() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(SITE_DB_KEY));
+        if (saved && Array.isArray(saved.records)) return saved;
+      } catch {}
+      return { records: [] };
+    }
+
+    function saveSiteDb(db) {
+      try { localStorage.setItem(SITE_DB_KEY, JSON.stringify(db)); } catch {}
+    }
+
+    function saveDbRecord(collection, title, detail) {
+      const db = getSiteDb();
+      db.records.unshift({
+        id: 'DB-' + Math.random().toString(36).substring(2, 7).toUpperCase(),
+        collection,
+        title,
+        detail,
+        ts: new Date().toLocaleString()
+      });
+      saveSiteDb(db);
+      renderSiteDb();
+    }
+
+    window.openSiteDbModal = function openSiteDbModal() {
+      document.getElementById('siteDbModal')?.classList.remove('hidden');
+      renderSiteDb();
+      if (window.lucide) lucide.createIcons();
+    };
+
+    window.closeSiteDbModal = function closeSiteDbModal() {
+      document.getElementById('siteDbModal')?.classList.add('hidden');
+    };
+
+    window.addQuickDbRecord = function addQuickDbRecord(e) {
+      e.preventDefault();
+      const col = document.getElementById('dbQuickType').value;
+      const title = document.getElementById('dbQuickTitle').value.trim();
+      const detail = document.getElementById('dbQuickDetail').value.trim();
+      if (!title || !detail) return;
+      saveDbRecord(col, title, detail);
+      document.getElementById('dbQuickTitle').value = '';
+      document.getElementById('dbQuickDetail').value = '';
+    };
+
+    window.deleteDbRecord = function deleteDbRecord(id) {
+      const db = getSiteDb();
+      db.records = db.records.filter(r => r.id !== id);
+      saveSiteDb(db);
+      renderSiteDb();
+    };
+
+    window.clearSiteDatabase = function clearSiteDatabase() {
+      saveSiteDb({ records: [] });
+      renderSiteDb();
+    };
+
+    window.exportSiteDatabase = function exportSiteDatabase() {
+      const db = getSiteDb();
+      const wallet = getSiteWallet();
+      const payload = { exportedAt: new Date().toISOString(), wallet, records: db.records };
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+      a.download = 'sdvaults-database.json';
+      a.click();
+    };
+
+    function renderSiteDb() {
+      const db = getSiteDb();
+      const records = db.records || [];
+      const counts = { users: 0, txs: getSiteWallet().txs.length, invoices: 0, messages: 0 };
+      records.forEach(r => {
+        if (r.collection === 'users') counts.users++;
+        else if (r.collection === 'invoices') counts.invoices++;
+        else if (r.collection === 'messages') counts.messages++;
+      });
+
+      const uEl = document.getElementById('dbStatUsers');
+      const tEl = document.getElementById('dbStatTxs');
+      const iEl = document.getElementById('dbStatInvoices');
+      const mEl = document.getElementById('dbStatMessages');
+      const totalEl = document.getElementById('dbTotalLabel');
+      if (uEl) uEl.textContent = counts.users;
+      if (tEl) tEl.textContent = counts.txs;
+      if (iEl) iEl.textContent = counts.invoices;
+      if (mEl) mEl.textContent = counts.messages;
+      if (totalEl) totalEl.textContent = `${records.length} rows`;
+
+      const tbody = document.getElementById('siteDbTableBody');
+      if (!tbody) return;
+      tbody.innerHTML = records.length
+        ? records.map(r => `
+          <tr>
+            <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/15 text-cyan-300 uppercase">${r.collection}</span></td>
+            <td class="px-4 py-2.5 font-mono text-white">${r.title}</td>
+            <td class="px-4 py-2.5 text-slate-300">${r.detail}</td>
+            <td class="px-4 py-2.5 font-mono text-[10px] text-slate-500">${r.ts}</td>
+            <td class="px-4 py-2.5 text-right">
+              <button type="button" onclick="deleteDbRecord('${r.id}')" class="text-rose-400 hover:text-rose-300 text-[11px] font-semibold">Delete</button>
+            </td>
+          </tr>
+        `).join('')
+        : '<tr><td colspan="5" class="px-4 py-6 text-center text-slate-500 text-xs">No records stored yet.</td></tr>';
+    }
+
+    const GLOBAL_LAWS = [
+      { country: 'India', region: 'Asia', regulator: 'FIU-IND / CBDT', status: 'Regulated', color: 'sky', summary: 'Crypto is legal to hold and trade with mandatory KYC/AML via FIU-IND registered exchanges; 30% tax on gains plus 1% TDS.' },
+      { country: 'United States', region: 'Americas', regulator: 'SEC / CFTC / FinCEN', status: 'Regulated', color: 'sky', summary: 'Dual federal oversight with strict AML/KYC, Money Transmitter licensing, and capital gains tax reporting.' },
+      { country: 'European Union', region: 'Europe', regulator: 'ESMA / EBA (MiCA)', status: 'MiCA Framework', color: 'emerald', summary: 'Harmonized Markets in Crypto-Assets (MiCA) regulation across all 27 EU member states for CASPs and stablecoins.' },
+      { country: 'United Arab Emirates', region: 'Middle East', regulator: 'VARA / ADGM', status: 'Crypto Friendly', color: 'emerald', summary: 'Clear licensing hubs in Dubai (VARA) and Abu Dhabi (ADGM) with 0% personal income tax on digital assets.' },
+      { country: 'United Kingdom', region: 'Europe', regulator: 'FCA', status: 'Regulated', color: 'sky', summary: 'Strict FCA AML registration and financial promotion rules for exchanges serving UK residents.' },
+      { country: 'Singapore', region: 'Asia', regulator: 'MAS', status: 'Regulated', color: 'emerald', summary: 'Licensed under the Payment Services Act with strong consumer protection and zero capital gains tax.' },
+      { country: 'Japan', region: 'Asia', regulator: 'FSA', status: 'Regulated', color: 'emerald', summary: 'One of the earliest regulated markets recognizing crypto as legal property with strict cold-wallet custody rules.' },
+      { country: 'Switzerland', region: 'Europe', regulator: 'FINMA', status: 'Crypto Friendly', color: 'emerald', summary: 'Home to Crypto Valley (Zug) with clear token classification and progressive blockchain banking laws.' },
+      { country: 'Canada', region: 'Americas', regulator: 'CSA / FINTRAC', status: 'Regulated', color: 'sky', summary: 'Crypto platforms must register as Money Services Businesses (MSBs) and comply with securities rules.' },
+      { country: 'Australia', region: 'Oceania', regulator: 'AUSTRAC / ASIC', status: 'Regulated', color: 'sky', summary: 'Exchanges must register with AUSTRAC for AML/CTF compliance; crypto gains are subject to CGT.' },
+      { country: 'South Korea', region: 'Asia', regulator: 'FSC / FIU', status: 'Regulated', color: 'sky', summary: 'Strict real-name bank account verification and Virtual Asset User Protection Act enforcement.' },
+      { country: 'Brazil', region: 'Americas', regulator: 'Central Bank / CVM', status: 'Regulated', color: 'emerald', summary: 'Comprehensive Crypto Framework law establishing licensing for Virtual Asset Service Providers (VASPs).' },
+      { country: 'Nigeria', region: 'Africa', regulator: 'SEC Nigeria', status: 'Regulated', color: 'sky', summary: 'Digital asset licensing guidelines for VASPs following the lifting of prior banking restrictions.' },
+      { country: 'South Africa', region: 'Africa', regulator: 'FSCA', status: 'Regulated', color: 'emerald', summary: 'Crypto assets are classified as financial products under FAIS with mandatory CASP licensing.' },
+      { country: 'Hong Kong', region: 'Asia', regulator: 'SFC', status: 'Regulated', color: 'emerald', summary: 'Mandatory licensing regime for Virtual Asset Trading Platforms (VATPs) with retail investor safeguards.' },
+      { country: 'China', region: 'Asia', regulator: 'PBOC', status: 'Restricted', color: 'rose', summary: 'Crypto trading and mining are prohibited on the mainland; digital yuan (e-CNY) is state-backed.' }
+    ];
+    let activeLawsRegion = 'All';
+
+    window.setLawsRegion = function setLawsRegion(region, btn) {
+      activeLawsRegion = region;
+      document.querySelectorAll('.laws-region-btn').forEach(b => {
+        b.className = 'laws-region-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#070E1A] border border-slate-800 text-slate-300 hover:text-white transition';
+      });
+      if (btn) {
+        btn.className = 'laws-region-btn px-3.5 py-1.5 rounded-full text-xs font-bold bg-gradient-to-r from-emerald-400 to-sky-500 text-slate-950 transition';
+      }
+      renderGlobalLaws();
+    };
+
+    window.renderGlobalLaws = function renderGlobalLaws() {
+      const grid = document.getElementById('globalLawsGrid');
+      if (!grid) return;
+      const query = (document.getElementById('lawsSearchInput')?.value || '').trim().toLowerCase();
+      const filtered = GLOBAL_LAWS.filter(item => {
+        const matchRegion = activeLawsRegion === 'All' || item.region === activeLawsRegion;
+        const matchQuery = !query ||
+          item.country.toLowerCase().includes(query) ||
+          item.regulator.toLowerCase().includes(query) ||
+          item.status.toLowerCase().includes(query) ||
+          item.summary.toLowerCase().includes(query);
+        return matchRegion && matchQuery;
+      });
+
+      if (!filtered.length) {
+        grid.innerHTML = '<div class="col-span-full text-center text-sm text-slate-500 py-8">No matching countries or regulators found.</div>';
+        return;
+      }
+
+      const colorMap = {
+        emerald: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+        sky: 'bg-sky-500/15 text-sky-400 border-sky-500/30',
+        rose: 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+      };
+
+      grid.innerHTML = filtered.map(item => `
+        <div class="glass-card rounded-2xl p-5 space-y-2.5 hover:border-emerald-500/40 transition">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h3 class="text-base font-bold text-white">${item.country}</h3>
+              <div class="text-[11px] font-mono text-sky-400">${item.region} • ${item.regulator}</div>
+            </div>
+            <span class="shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${colorMap[item.color] || colorMap.sky}">${item.status}</span>
+          </div>
+          <p class="text-xs text-slate-400 leading-relaxed">${item.summary}</p>
+        </div>
+      `).join('');
+    };
+
+    const ADMIN_SESSION_KEY = 'sdvaults_admin_session';
+
+    window.openAdminLoginModal = function openAdminLoginModal() {
+      document.getElementById('siteAdminModal')?.classList.remove('hidden');
+      document.getElementById('adminAuthError')?.classList.add('hidden');
+      const isAuthed = localStorage.getItem(ADMIN_SESSION_KEY) === 'true';
+      document.getElementById('adminLoginView')?.classList.toggle('hidden', isAuthed);
+      document.getElementById('adminPanelView')?.classList.toggle('hidden', !isAuthed);
+      if (isAuthed) renderAdminStats();
+      if (window.lucide) lucide.createIcons();
+    };
+
+    window.closeAdminModal = function closeAdminModal() {
+      document.getElementById('siteAdminModal')?.classList.add('hidden');
+    };
+
+    window.handleAdminLogin = function handleAdminLogin(e) {
+      e.preventDefault();
+      const email = document.getElementById('adminEmailInput').value.trim().toLowerCase();
+      const pass = document.getElementById('adminPassInput').value;
+      const err = document.getElementById('adminAuthError');
+      if (email === 'admin@sdvaults.site' && pass === 'admin123') {
+        try { localStorage.setItem(ADMIN_SESSION_KEY, 'true'); } catch {}
+        err?.classList.add('hidden');
+        document.getElementById('adminLoginView')?.classList.add('hidden');
+        document.getElementById('adminPanelView')?.classList.remove('hidden');
+        renderAdminStats();
+      } else {
+        if (err) {
+          err.textContent = 'Invalid administrator credentials.';
+          err.classList.remove('hidden');
+        }
+      }
+    };
+
+    window.handleAdminLogout = function handleAdminLogout() {
+      try { localStorage.removeItem(ADMIN_SESSION_KEY); } catch {}
+      document.getElementById('adminPanelView')?.classList.add('hidden');
+      document.getElementById('adminLoginView')?.classList.remove('hidden');
+      document.getElementById('adminEmailInput').value = '';
+      document.getElementById('adminPassInput').value = '';
+    };
+
+    function renderAdminStats() {
+      const db = getSiteDb();
+      const wallet = getSiteWallet();
+      const records = db.records || [];
+      document.getElementById('adminStatUsers').textContent = records.filter(r => r.collection === 'users').length;
+      document.getElementById('adminStatMsgs').textContent = records.filter(r => r.collection === 'messages').length;
+      document.getElementById('adminStatTxs').textContent = wallet.txs.length;
+      document.getElementById('adminStatBalance').textContent = `$${Number(wallet.balance || 0).toFixed(2)}`;
+    }
+
+    // ---- APP & WEB (PWA) INSTALL SUPPORT ----
+    let deferredInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+    });
+
+    window.openAppInstallModal = function openAppInstallModal() {
+      document.getElementById('siteAppInstallModal')?.classList.remove('hidden');
+      document.getElementById('pwaInstallStatus')?.classList.add('hidden');
+      if (window.lucide) lucide.createIcons();
+    };
+
+    window.closeAppInstallModal = function closeAppInstallModal() {
+      document.getElementById('siteAppInstallModal')?.classList.add('hidden');
+    };
+
+    window.triggerPwaInstall = async function triggerPwaInstall() {
+      const status = document.getElementById('pwaInstallStatus');
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        if (status) {
+          status.textContent = choice.outcome === 'accepted' ? 'SD VAULTS App installed!' : 'Install dismissed. You can install anytime from browser menu.';
+          status.classList.remove('hidden');
+        }
+      } else if (status) {
+        status.textContent = 'Use your browser menu (Add to Home Screen) to install SD VAULTS.';
+        status.classList.remove('hidden');
+      }
+    };
+  </script>
+</body>
+</html>

@@ -20,6 +20,9 @@ import {
   ShieldCheck,
   KeyRound,
   LogOut,
+  Scale,
+  CheckCircle2,
+  ExternalLink,
 } from 'lucide-react';
 import {
   ActiveStake,
@@ -39,16 +42,15 @@ import {
 } from '../../data/initialState';
 import { DepositQrCard } from '../DepositQrCard';
 import { SlvStakingBreakdownChart } from '../SlvStakingBreakdownChart';
+import { TaxExportPanel } from '../TaxExportPanel';
 import { VipMilestoneBadge } from '../VipMilestoneBadge';
+import { useCurrency } from '../../currency/CurrencyContext';
 import {
   BASE_SLV_USD_RATE,
   getEffectiveVipPerks,
   getNextVipMilestone,
   VIP_MILESTONES,
 } from '../../utils/vipMilestones';
-
-const formatUsd = (amount: number) =>
-  `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /* -------------------------------------------------------------------------- */
 /*                                STAKING VIEW                                */
@@ -74,6 +76,7 @@ export const StakingView: React.FC<StakingViewProps> = ({
   onRunBulkYieldSimulation,
   onNavigate,
 }) => {
+  const { formatMoney: formatUsd, formatWholeMoney, currency } = useCurrency();
   const [vaultMode, setVaultMode] = useState<'usd' | 'slv'>('usd');
   const [selectedPlanId, setSelectedPlanId] = useState<string>(STAKING_PLANS[0].id);
   const [stakeAmount, setStakeAmount] = useState<string>('100');
@@ -204,7 +207,7 @@ export const StakingView: React.FC<StakingViewProps> = ({
         </div>
       )}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-5">
+        <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-5 transition-all duration-200 ease-out hover:-translate-y-0.5 hover:scale-[1.015] hover:border-sky-500/45 hover:shadow-[0_10px_28px_-10px_rgba(14,165,233,0.26),0_0_0_1px_rgba(14,165,233,0.12)] motion-reduce:hover:transform-none">
           <div className="text-[11px] font-semibold tracking-wider text-[var(--sv-text-muted)] uppercase">
             ACTIVATION WALLET AVAILABLE
           </div>
@@ -220,7 +223,7 @@ export const StakingView: React.FC<StakingViewProps> = ({
           </button>
         </div>
 
-        <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-5">
+        <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-5 transition-all duration-200 ease-out hover:-translate-y-0.5 hover:scale-[1.015] hover:border-blue-500/45 hover:shadow-[0_10px_28px_-10px_rgba(59,130,246,0.26),0_0_0_1px_rgba(59,130,246,0.12)] motion-reduce:hover:transform-none">
           <div className="text-[11px] font-semibold tracking-wider text-[var(--sv-text-muted)] uppercase">
             TOTAL ACTIVE STAKED
           </div>
@@ -232,7 +235,7 @@ export const StakingView: React.FC<StakingViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-5">
+        <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl p-5 transition-all duration-200 ease-out hover:-translate-y-0.5 hover:scale-[1.015] hover:border-[var(--sv-accent-border)] hover:shadow-[0_10px_28px_-10px_rgba(245,196,81,0.26),0_0_0_1px_var(--sv-accent-soft)] motion-reduce:hover:transform-none">
           <div className="text-[11px] font-semibold tracking-wider text-[var(--sv-text-muted)] uppercase">
             SLV AVAILABLE / STAKED
           </div>
@@ -243,7 +246,7 @@ export const StakingView: React.FC<StakingViewProps> = ({
             <span className="text-[var(--sv-text-subtle)] font-mono-tabular">
               {stakedSlvTotal > 0
                 ? `${stakedSlvTotal.toFixed(4)} SLV staked`
-                : `Est. ${formatUsd(state.slvBalance * vipPerks.effectiveSlvRateUsd)} USD`}
+                : `Est. ${formatUsd(state.slvBalance * vipPerks.effectiveSlvRateUsd)} ${currency}`}
             </span>
             <div className="flex items-center gap-2.5">
               <button
@@ -276,7 +279,7 @@ export const StakingView: React.FC<StakingViewProps> = ({
           </div>
           {nextVip && (
             <span className="text-[11px] font-mono-tabular text-[var(--sv-text-muted)]">
-              (${Math.max(0, nextVip.minVolume - state.totalStaked).toLocaleString()} to {nextVip.label})
+              ({formatWholeMoney(Math.max(0, nextVip.minVolume - state.totalStaked))} to {nextVip.label})
             </span>
           )}
         </div>
@@ -288,7 +291,7 @@ export const StakingView: React.FC<StakingViewProps> = ({
             Withdrawal Fee: {vipPerks.withdrawalFeePercent.toFixed(2)}%
           </span>
           <span className="px-2.5 py-1 rounded-lg bg-[var(--sv-accent-soft)] border border-[var(--sv-accent-border)] text-[var(--sv-accent-text)] font-semibold">
-            SLV Swap Rate: ${vipPerks.effectiveSlvRateUsd.toFixed(2)}/SLV
+            SLV Swap Rate: {formatUsd(vipPerks.effectiveSlvRateUsd)}/SLV
             {vipPerks.slvSwapBonusPercent > 0 ? ` (+${vipPerks.slvSwapBonusPercent}%)` : ''}
           </span>
         </div>
@@ -378,7 +381,7 @@ export const StakingView: React.FC<StakingViewProps> = ({
                     <div className="mt-3 pt-3 border-t border-[var(--sv-border-subtle)] space-y-1 text-[11px] text-[var(--sv-text-muted)]">
                       <div>Term: Indefinite (Close Anytime)</div>
                       <div>
-                        Range: ${plan.minAmount.toLocaleString()} – ${plan.maxAmount.toLocaleString()}
+                        Range: {formatWholeMoney(plan.minAmount)} – {formatWholeMoney(plan.maxAmount)}
                       </div>
                       <div className="text-[var(--sv-accent-text)] font-medium">
                         +{plan.slvAutoCreditPercent}% SLV Bonus
@@ -933,7 +936,12 @@ export const StakingView: React.FC<StakingViewProps> = ({
 /* -------------------------------------------------------------------------- */
 interface DepositViewProps {
   activationWallet: number;
-  onDeposit: (amount: number, networkLabel: string, txHash: string) => void;
+  onDeposit: (
+    amount: number,
+    networkLabel: string,
+    txHash: string,
+    onChainMeta?: { verified: boolean; blockNumber: number | null }
+  ) => Promise<boolean> | void;
   onCopyText: (text: string, label: string) => void;
 }
 
@@ -942,14 +950,26 @@ export const DepositView: React.FC<DepositViewProps> = ({
   onDeposit,
   onCopyText,
 }) => {
+  const { formatMoney: formatUsd, currency, activeRate, currencySymbol } = useCurrency();
   const [selectedNetworkId, setSelectedNetworkId] = useState(DEPOSIT_NETWORKS[0].id);
   const [amount, setAmount] = useState('500');
   const [txHash, setTxHash] = useState('');
   const [copiedAddr, setCopiedAddr] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<{
+    verified: boolean;
+    status: string;
+    message: string;
+    blockNumber?: number | null;
+    explorerUrl?: string;
+  } | null>(null);
 
   const network =
     DEPOSIT_NETWORKS.find((n) => n.id === selectedNetworkId) || DEPOSIT_NETWORKS[0];
   const parsedAmount = parseFloat(amount) || 0;
+  const cleanHash = txHash.trim();
+  const hashValid = /^[a-zA-Z0-9]{16,128}$/.test(cleanHash);
 
   const handleCopyAddress = () => {
     onCopyText(network.address, `${network.label} deposit address`);
@@ -957,13 +977,50 @@ export const DepositView: React.FC<DepositViewProps> = ({
     setTimeout(() => setCopiedAddr(false), 1800);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleVerifyOnChain = async () => {
+    if (!hashValid) return;
+    setVerifying(true);
+    setVerifyResult(null);
+    try {
+      const res = await fetch(
+        `/api/verify-tx?network=${encodeURIComponent(network.label)}&txHash=${encodeURIComponent(cleanHash)}`
+      );
+      const data = await res.json();
+      setVerifyResult(data);
+    } catch {
+      setVerifyResult({
+        verified: false,
+        status: 'unavailable',
+        message: 'Could not reach public blockchain API. You can still submit for admin review.',
+      });
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (parsedAmount < network.minDeposit) return;
-    const generatedHash =
-      txHash.trim() || `0x${Math.random().toString(16).substring(2, 14).toUpperCase()}`;
-    onDeposit(parsedAmount, network.label, generatedHash);
-    setTxHash('');
+    if (parsedAmount < network.minDeposit || !hashValid || submitting) return;
+    setSubmitting(true);
+    try {
+      const ok = await onDeposit(
+        parsedAmount,
+        network.label,
+        cleanHash,
+        verifyResult
+          ? {
+              verified: Boolean(verifyResult.verified),
+              blockNumber: verifyResult.blockNumber ?? null,
+            }
+          : undefined
+      );
+      if (ok !== false) {
+        setTxHash('');
+        setVerifyResult(null);
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -1025,8 +1082,9 @@ export const DepositView: React.FC<DepositViewProps> = ({
             </button>
           </div>
           <p className="text-[11px] text-[var(--sv-text-subtle)]">
-            Minimum deposit: ${network.minDeposit}.00 USD equivalent. Funds credit directly to your
-            Activation Wallet for ID activation and staking.
+            Minimum deposit: {formatUsd(network.minDeposit)}
+            {currency !== 'USD' ? ` ($${network.minDeposit}.00 USD eq.)` : ' USD equivalent'}. Funds
+            credit directly to your Activation Wallet for ID activation and staking.
           </p>
         </div>
 
@@ -1050,12 +1108,20 @@ export const DepositView: React.FC<DepositViewProps> = ({
           </h3>
 
           <div>
-            <label
-              htmlFor="deposit-amount"
-              className="block text-xs text-[var(--sv-text-muted)] mb-1.5"
-            >
-              Amount (USD)
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label
+                htmlFor="deposit-amount"
+                className="block text-xs text-[var(--sv-text-muted)]"
+              >
+                Amount (USD)
+              </label>
+              {currency !== 'USD' && (
+                <span className="text-[11px] font-mono-tabular text-[var(--sv-accent-text)]">
+                  ≈ {formatUsd(parsedAmount)} (@ {currencySymbol}
+                  {activeRate.toFixed(currency === 'EUR' || currency === 'GBP' ? 4 : 2)}/USD)
+                </span>
+              )}
+            </div>
             <input
               id="deposit-amount"
               type="number"
@@ -1080,30 +1146,96 @@ export const DepositView: React.FC<DepositViewProps> = ({
           </div>
 
           <div>
-            <label
-              htmlFor="deposit-hash"
-              className="block text-xs text-[var(--sv-text-muted)] mb-1.5"
-            >
-              Transaction Hash (Optional for instant credit)
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label
+                htmlFor="deposit-hash"
+                className="block text-xs text-[var(--sv-text-muted)]"
+              >
+                Transaction Hash / TXID (Required)
+              </label>
+              <button
+                type="button"
+                disabled={!hashValid || verifying}
+                onClick={handleVerifyOnChain}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline disabled:opacity-40 cursor-pointer"
+              >
+                <RefreshCw className={`w-3 h-3 ${verifying ? 'animate-spin' : ''}`} />
+                <span>{verifying ? 'Checking...' : 'Verify On-Chain'}</span>
+              </button>
+            </div>
             <input
               id="deposit-hash"
               type="text"
-              placeholder="0x... or TRON txid"
+              required
+              minLength={16}
+              maxLength={128}
+              placeholder={
+                network.asset === 'BTC'
+                  ? '64-char Bitcoin txid'
+                  : network.label.includes('TRC-20')
+                  ? '64-char TRON txid'
+                  : '0x... (66-char EVM hash)'
+              }
               value={txHash}
-              onChange={(e) => setTxHash(e.target.value)}
+              onChange={(e) => {
+                setTxHash(e.target.value);
+                setVerifyResult(null);
+              }}
               className="w-full bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg px-3.5 py-2.5 text-xs font-mono-tabular text-[var(--sv-text-primary)] placeholder:text-[var(--sv-text-subtle)] outline-hidden"
             />
+            {cleanHash.length > 0 && !hashValid && (
+              <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-1">
+                Enter 16–128 alphanumeric characters (no spaces).
+              </p>
+            )}
+            {verifyResult && (
+              <div
+                className={`mt-2 p-2.5 rounded-lg border text-[11px] flex items-start gap-2 ${
+                  verifyResult.verified
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300'
+                }`}
+              >
+                {verifyResult.verified ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div>{verifyResult.message}</div>
+                  {verifyResult.explorerUrl && (
+                    <a
+                      href={verifyResult.explorerUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 underline font-semibold"
+                    >
+                      <span>View on Explorer</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
+
+          <p className="text-[11px] text-[var(--sv-text-subtle)] leading-relaxed">
+            Every transaction hash is checked for duplicates in the immutable registry and queued
+            for verification. Funds credit to your Activation Wallet once approved.
+          </p>
         </div>
 
         <button
           type="submit"
-          disabled={parsedAmount < network.minDeposit}
+          disabled={parsedAmount < network.minDeposit || !hashValid || submitting}
           className="w-full py-2.5 px-4 rounded-lg bg-[var(--sv-accent)] hover:bg-[var(--sv-accent-hover)] disabled:opacity-40 text-[var(--sv-accent-ink)] text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
         >
           <Zap className="w-3.5 h-3.5 fill-current" />
-          <span>Credit Activation Wallet (${parsedAmount.toFixed(2)})</span>
+          <span>
+            {submitting
+              ? 'Submitting Deposit...'
+              : `Submit Deposit for Verification ($${parsedAmount.toFixed(2)})`}
+          </span>
         </button>
       </form>
     </div>
@@ -1133,6 +1265,7 @@ export const WithdrawalsView: React.FC<WithdrawalsViewProps> = ({
   onRequestWithdrawal,
   onNavigate,
 }) => {
+  const { formatMoney: formatUsd } = useCurrency();
   const [amount, setAmount] = useState('25');
   const [customAddress, setCustomAddress] = useState(
     state.walletAddresses[0]?.address || ''
@@ -1483,6 +1616,7 @@ export const TransferView: React.FC<TransferViewProps> = ({
   onInternalTransfer,
   onSwapSlv,
 }) => {
+  const { formatMoney: formatUsd, formatWholeMoney } = useCurrency();
   const [mode, setMode] = useState<'to-activation' | 'p2p' | 'slv-swap'>('to-activation');
   const [amount, setAmount] = useState('50');
   const [slvAmount, setSlvAmount] = useState(() =>
@@ -1748,7 +1882,7 @@ export const TransferView: React.FC<TransferViewProps> = ({
                     {tier.label}
                   </span>
                   <span className="text-[10px] font-mono-tabular text-[var(--sv-text-muted)]">
-                    ${tier.minVolume.toLocaleString()}+
+                    {formatWholeMoney(tier.minVolume)}+
                   </span>
                 </div>
                 <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono-tabular">
@@ -1771,11 +1905,21 @@ export const TransferView: React.FC<TransferViewProps> = ({
 /* -------------------------------------------------------------------------- */
 interface TransactionsViewProps {
   state: MemberState;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => Promise<void>;
 }
 
-export const TransactionsView: React.FC<TransactionsViewProps> = ({ state }) => {
+export const TransactionsView: React.FC<TransactionsViewProps> = ({
+  state,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
+}) => {
+  const { formatMoney: formatUsd } = useCurrency();
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'All' | TransactionType>('All');
+  const [showTaxPanel, setShowTaxPanel] = useState(true);
 
   const filtered = useMemo(() => {
     return state.transactions.filter((tx) => {
@@ -1817,57 +1961,75 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({ state }) => 
   ];
 
   return (
-    <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl overflow-hidden">
-      <div className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[var(--sv-border-subtle)]">
-        <div className="flex items-center gap-2">
-          <ReceiptText className="w-4 h-4 text-[var(--sv-accent-text)]" />
-          <h2 className="text-sm font-semibold text-[var(--sv-text-primary)]">
-            Transaction Ledger
-          </h2>
-        </div>
+    <div className="space-y-5">
+      {showTaxPanel && (
+        <TaxExportPanel state={state} onClose={() => setShowTaxPanel(false)} />
+      )}
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[var(--sv-text-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search ledger..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg pl-8 pr-3 py-1.5 text-xs text-[var(--sv-text-primary)] placeholder:text-[var(--sv-text-subtle)] outline-hidden"
-            />
+      <div className="bg-[var(--sv-surface)] border border-[var(--sv-border)] rounded-xl overflow-hidden">
+        <div className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[var(--sv-border-subtle)]">
+          <div className="flex items-center gap-2">
+            <ReceiptText className="w-4 h-4 text-[var(--sv-accent-text)]" />
+            <h2 className="text-sm font-semibold text-[var(--sv-text-primary)]">
+              Transaction Ledger
+            </h2>
           </div>
 
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-[var(--sv-input)] border border-[var(--sv-border)]">
-            {filterTypes.map((type) => (
-              <button
-                key={type}
-                type="button"
-                onClick={() => setTypeFilter(type)}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                  typeFilter === type
-                    ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-bold'
-                    : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-primary)]'
-                }`}
-              >
-                {type}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[var(--sv-text-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search ledger..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="bg-[var(--sv-input)] border border-[var(--sv-border)] focus:border-[var(--sv-accent)] rounded-lg pl-8 pr-3 py-1.5 text-xs text-[var(--sv-text-primary)] placeholder:text-[var(--sv-text-subtle)] outline-hidden"
+              />
+            </div>
+
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-[var(--sv-input)] border border-[var(--sv-border)]">
+              {filterTypes.map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => setTypeFilter(type)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                    typeFilter === type
+                      ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-bold'
+                      : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-primary)]'
+                  }`}
+                >
+                  {type}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowTaxPanel((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                showTaxPanel
+                  ? 'bg-[var(--sv-accent-soft)] border-[var(--sv-accent-border)] text-[var(--sv-accent-text)]'
+                  : 'bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] border-[var(--sv-border)] text-[var(--sv-text-primary)]'
+              }`}
+            >
+              <Scale className="w-3.5 h-3.5" />
+              <span>Tax Report</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={filtered.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-40 border border-[var(--sv-border)] text-xs font-medium text-[var(--sv-text-secondary)] cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </button>
           </div>
-
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            disabled={filtered.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-40 border border-[var(--sv-border)] text-xs font-medium text-[var(--sv-text-secondary)] cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
-          </button>
         </div>
-      </div>
 
-      <div className="overflow-x-auto">
+        <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="border-b border-[var(--sv-border-subtle)] bg-[var(--sv-table-head)]">
@@ -1929,6 +2091,22 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({ state }) => 
           </tbody>
         </table>
       </div>
+      {hasMore && onLoadMore && (
+        <div className="px-5 py-3 border-t border-[var(--sv-border-subtle)] bg-[var(--sv-table-head)] flex items-center justify-between gap-3">
+          <span className="text-[11px] text-[var(--sv-text-muted)]">
+            Showing {state.transactions.length} loaded ledger entries
+          </span>
+          <button
+            type="button"
+            onClick={() => void onLoadMore()}
+            disabled={loadingMore}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-50 border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-text-primary)] cursor-pointer"
+          >
+            <span>{loadingMore ? 'Loading...' : 'Load More Transactions'}</span>
+          </button>
+        </div>
+      )}
+    </div>
     </div>
   );
 };

@@ -21,13 +21,19 @@ import {
   collection,
   deleteDoc,
   doc,
+  documentId,
+  DocumentData,
+  getCountFromServer,
   getDoc,
   getDocs,
   increment,
   limit,
+  orderBy,
   query,
+  QueryDocumentSnapshot,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
   writeBatch,
@@ -35,6 +41,7 @@ import {
 import {
   AccountStatus,
   ActiveStake,
+  AdminDepositRecord,
   AdminMemberMetrics,
   AdminSupportTicket,
   AdminWithdrawalRecord,
@@ -44,6 +51,7 @@ import {
   MemberState,
   NavSectionId,
   PayoutRecord,
+  PublicInquiryRecord,
   ReferralCommissionRecord,
   ReferralMember,
   SavedWalletAddress,
@@ -89,6 +97,9 @@ import {
   EmailVerificationGate,
 } from './components/AuthGateView';
 import { DashboardView } from './components/views/DashboardView';
+import { CustomerPortalView } from './components/views/CustomerPortalView';
+import { CryptoGatewayView } from './components/views/CryptoGatewayView';
+import { SdVaultsPortal } from './components/views/SdVaultsPortal';
 import {
   DepositView,
   StakingView,
@@ -111,14 +122,39 @@ import { LiveMarketsView } from './components/LiveStockMarketPanel';
 import { GeminiChatView } from './components/views/GeminiChatView';
 import { NetworkTreeChart } from './components/NetworkTreeChart';
 import { ActivateIdModal } from './components/ActivateIdModal';
+import { QuickDepositModal } from './components/QuickDepositModal';
 import { CelebrationConfetti, CelebrationEvent } from './components/CelebrationConfetti';
+import {
+  AdminPortalAccessDenied,
+  AdminPortalAuthGate,
+  AdminPortalShell,
+} from './components/AdminPortalShell';
+
+type PortalRoute = 'public' | 'login' | 'member' | 'admin';
+
+function resolveInitialPortalRoute(): PortalRoute {
+  if (typeof window === 'undefined') return 'public';
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(window.location.search);
+  const refParam = (params.get('ref') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (path === '/admin' || path.startsWith('/admin/')) return 'admin';
+  if (path === '/login' || path === '/register' || (refParam.length >= 4 && refParam.length <= 32)) {
+    return 'login';
+  }
+  if (path === '/member' || path.startsWith('/member/') || path === '/dashboard') {
+    return 'member';
+  }
+  return 'public';
+}
 
 const SECTION_TITLES: Record<NavSectionId, string> = {
   dashboard: 'Member Dashboard',
+  'customer-portal': 'Customer Portal',
   staking: 'Staking Vaults',
   'live-markets': 'Live Crypto & Stock Market',
   'ai-advisor': 'Gemini Multi-Turn Advisor',
   deposit: 'Deposit Funds',
+  'crypto-gateway': 'Crypto Payment Gateway',
   withdrawals: 'Withdrawals',
   transfer: 'Wallet Transfer',
   transactions: 'Transactions',
@@ -133,6 +169,11 @@ const SECTION_TITLES: Record<NavSectionId, string> = {
   downloads: 'Downloads & Resources',
   admin: 'Admin Operations Console',
 };
+
+const MEMBER_PAGE_SIZE = 25;
+const MEMBER_SMALL_SUB_LIMIT = 50;
+const ADMIN_QUEUE_PAGE_SIZE = 25;
+const ADMIN_MEMBERS_PAGE_SIZE = 50;
 
 const formatDateShort = () =>
   new Date().toLocaleDateString('en-US', {
@@ -271,15 +312,110 @@ export default function App() {
   const [activeSection, setActiveSection] = useState<NavSectionId>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activateModalOpen, setActivateModalOpen] = useState(false);
+  const [quickDepositModalOpen, setQuickDepositModalOpen] = useState(false);
+  const [portalRoute, setPortalRoute] = useState<PortalRoute>(resolveInitialPortalRoute);
   const [toast, setToast] = useState<string | null>(null);
+
+  const navigatePortal = useCallback((next: PortalRoute) => {
+    setPortalRoute(next);
+    if (typeof window !== 'undefined') {
+      const targetPath =
+        next === 'admin'
+          ? '/admin'
+          : next === 'login'
+          ? '/login'
+          : next === 'member'
+          ? '/member'
+          : '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({ portalRoute: next }, '', targetPath);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      setPortalRoute(resolveInitialPortalRoute());
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const handleSelectMemberSection = useCallback(
+    (section: NavSectionId) => {
+      if (section === 'admin') {
+        navigatePortal('admin');
+        return;
+      }
+      setActiveSection(section);
+    },
+    [navigatePortal]
+  );
+
   const [celebration, setCelebration] = useState<CelebrationEvent | null>(null);
 
   // Admin queues state (strictly loaded only for verified owner admin)
   const [adminLoading, setAdminLoading] = useState(false);
   const [adminWithdrawals, setAdminWithdrawals] = useState<AdminWithdrawalRecord[]>([]);
+  const [adminDeposits, setAdminDeposits] = useState<AdminDepositRecord[]>([]);
   const [adminKycList, setAdminKycList] = useState<KycSubmission[]>([]);
   const [adminTickets, setAdminTickets] = useState<AdminSupportTicket[]>([]);
+  const [publicInquiries, setPublicInquiries] = useState<PublicInquiryRecord[]>([]);
   const [adminMembers, setAdminMembers] = useState<AdminMemberMetrics[]>([]);
+  const [adminCounts, setAdminCounts] = useState<{
+    pendingWithdrawals: number;
+    pendingDeposits: number;
+    pendingKyc: number;
+    openTickets: number;
+    newInquiries: number;
+    totalMembers: number;
+  }>({
+    pendingWithdrawals: 0,
+    pendingDeposits: 0,
+    pendingKyc: 0,
+    openTickets: 0,
+    newInquiries: 0,
+    totalMembers: 0,
+  });
+  const [adminHasMore, setAdminHasMore] = useState({
+    withdrawals: false,
+    deposits: false,
+    kyc: false,
+    tickets: false,
+    inquiries: false,
+    members: false,
+  });
+  const [adminLoadingMore, setAdminLoadingMore] = useState({
+    withdrawals: false,
+    deposits: false,
+    kyc: false,
+    tickets: false,
+    inquiries: false,
+    members: false,
+  });
+  const adminCursorsRef = useRef<{
+    withdrawals: QueryDocumentSnapshot<DocumentData> | null;
+    deposits: QueryDocumentSnapshot<DocumentData> | null;
+    kyc: QueryDocumentSnapshot<DocumentData> | null;
+    tickets: QueryDocumentSnapshot<DocumentData> | null;
+    inquiries: QueryDocumentSnapshot<DocumentData> | null;
+    members: QueryDocumentSnapshot<DocumentData> | null;
+  }>({
+    withdrawals: null,
+    deposits: null,
+    kyc: null,
+    tickets: null,
+    inquiries: null,
+    members: null,
+  });
+
+  // Member cursor pagination state
+  const memberCursorsRef = useRef<Record<string, QueryDocumentSnapshot<DocumentData> | null>>({});
+  const [hasMoreTransactions, setHasMoreTransactions] = useState(false);
+  const [loadingMoreTransactions, setLoadingMoreTransactions] = useState(false);
+  const [hasMoreReferrals, setHasMoreReferrals] = useState(false);
+  const [loadingMoreReferrals, setLoadingMoreReferrals] = useState(false);
 
   const isAdmin = Boolean(
     firebaseUser?.emailVerified &&
@@ -366,48 +502,14 @@ export default function App() {
     []
   );
 
-  const linkDownlineToAncestors = useCallback(
+  const ensureReferralCodeRegistration = useCallback(
     async (
       uid: string,
       memberId: string,
       fullName: string,
-      sponsorCode: string
-    ): Promise<boolean> => {
-      const cleanSponsor = sponsorCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (cleanSponsor.length < 4 || cleanSponsor === memberId) return false;
-
-      const chain = await resolveUplineChain(cleanSponsor, uid);
-      if (chain.length === 0) return false;
-
-      const today = formatDateShort();
-      for (const anc of chain) {
-        const refDocRef = doc(db, 'users', anc.ownerUid, 'referrals', uid);
-        const existingRef = await getDoc(refDocRef);
-        if (!existingRef.exists()) {
-          const immediateParent =
-            anc.level === 1 ? cleanSponsor : chain[anc.level - 2]?.memberId || cleanSponsor;
-          await setDoc(refDocRef, {
-            ownerId: anc.ownerUid,
-            memberId,
-            parentMemberId: immediateParent,
-            name: fullName.slice(0, 100),
-            level: anc.level,
-            status: 'Inactive',
-            totalStaked: 0,
-            commissionGenerated: 0,
-            joinedAt: today,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-      }
-      return true;
-    },
-    [resolveUplineChain]
-  );
-
-  const ensureReferralCodeRegistration = useCallback(
-    async (uid: string, memberId: string, fullName: string, preferredSponsor?: string) => {
+      preferredSponsor?: string,
+      bindUserReferredBy = false
+    ) => {
       const codeRef = doc(db, 'referralCodes', memberId);
       const snap = await getDoc(codeRef);
       const cleanSponsor = (preferredSponsor || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -425,7 +527,28 @@ export default function App() {
         }
       }
 
-      if (!snap.exists()) {
+      const needsCodeCreate = !snap.exists();
+      const existingData = snap.exists()
+        ? (snap.data() as { uplineUid?: string; uplineMemberId?: string })
+        : {};
+      const needsCodeUplinePatch =
+        snap.exists() && !existingData.uplineUid && Boolean(resolvedUplineUid && resolvedUplineCode);
+
+      if (!needsCodeCreate && !needsCodeUplinePatch && !(bindUserReferredBy && resolvedUplineCode)) {
+        return resolvedUplineCode;
+      }
+
+      // Pre-read ancestor referral docs in parallel so we commit all writes in one atomic batch.
+      const chain =
+        resolvedUplineCode && (needsCodeCreate || needsCodeUplinePatch)
+          ? await resolveUplineChain(resolvedUplineCode, uid)
+          : [];
+      const existingRefSnaps = await Promise.all(
+        chain.map((anc) => getDoc(doc(db, 'users', anc.ownerUid, 'referrals', uid)))
+      );
+
+      const batch = writeBatch(db);
+      if (needsCodeCreate) {
         const payload: Record<string, unknown> = {
           ownerUid: uid,
           memberId,
@@ -435,23 +558,46 @@ export default function App() {
           payload.uplineUid = resolvedUplineUid;
           payload.uplineMemberId = resolvedUplineCode;
         }
-        await setDoc(codeRef, payload);
-        if (resolvedUplineCode) {
-          await linkDownlineToAncestors(uid, memberId, fullName, resolvedUplineCode);
-        }
-      } else {
-        const existingData = snap.data() as { uplineUid?: string; uplineMemberId?: string };
-        if (!existingData.uplineUid && resolvedUplineUid && resolvedUplineCode) {
-          await updateDoc(codeRef, {
-            uplineUid: resolvedUplineUid,
-            uplineMemberId: resolvedUplineCode,
-          });
-          await linkDownlineToAncestors(uid, memberId, fullName, resolvedUplineCode);
-        }
+        batch.set(codeRef, payload);
+      } else if (needsCodeUplinePatch) {
+        batch.update(codeRef, {
+          uplineUid: resolvedUplineUid,
+          uplineMemberId: resolvedUplineCode,
+        });
       }
+
+      const today = formatDateShort();
+      chain.forEach((anc, idx) => {
+        if (!existingRefSnaps[idx]?.exists()) {
+          const immediateParent =
+            anc.level === 1 ? resolvedUplineCode : chain[anc.level - 2]?.memberId || resolvedUplineCode;
+          batch.set(doc(db, 'users', anc.ownerUid, 'referrals', uid), {
+            ownerId: anc.ownerUid,
+            memberId,
+            parentMemberId: immediateParent,
+            name: fullName.slice(0, 100),
+            level: anc.level,
+            status: 'Inactive',
+            totalStaked: 0,
+            commissionGenerated: 0,
+            joinedAt: today,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+
+      if (bindUserReferredBy && resolvedUplineCode) {
+        batch.update(doc(db, 'users', uid), {
+          referredBy: resolvedUplineCode,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      await batch.commit();
       return resolvedUplineCode;
     },
-    [linkDownlineToAncestors]
+    [resolveUplineChain]
   );
 
   const syncPendingCommissions = useCallback(async (uid: string) => {
@@ -459,6 +605,8 @@ export default function App() {
       collection(db, 'users', uid, 'commissions'),
       where('ownerId', '==', uid),
       where('claimed', '==', false),
+      orderBy('createdAt', 'desc'),
+      orderBy(documentId(), 'desc'),
       limit(50)
     );
     const snap = await getDocs(q);
@@ -571,13 +719,36 @@ export default function App() {
 
     if (totalCredited <= 0) return { creditedUsd: 0, count: 0 };
 
-    batch.update(userRef, {
-      incomeWallet: nextIncome,
-      totalEarning: nextTotalEarning,
-      levelEarning: nextLevelEarning,
-      levelEarningsBreakdown: nextBreakdown,
-      updatedAt: serverTimestamp(),
+    const breakdownDeltas = { l1: 0, l2: 0, l3: 0, l4: 0, l5: 0 };
+    claims.forEach((c) => {
+      const amt = Number(Number(c.commissionAmount || 0).toFixed(2));
+      if (amt <= 0) return;
+      const lvlKey = `l${Math.min(5, Math.max(1, c.level))}` as keyof typeof breakdownDeltas;
+      breakdownDeltas[lvlKey] = Number((breakdownDeltas[lvlKey] + amt).toFixed(2));
     });
+    const rawBreakdown = userData.levelEarningsBreakdown as Record<string, unknown> | undefined;
+    const hasFullBreakdownMap = Boolean(
+      rawBreakdown &&
+        typeof rawBreakdown === 'object' &&
+        ['l1', 'l2', 'l3', 'l4', 'l5'].every((k) => typeof rawBreakdown[k] === 'number')
+    );
+
+    const userPatch: Record<string, unknown> = {
+      incomeWallet: increment(totalCredited),
+      totalEarning: increment(totalCredited),
+      levelEarning: increment(totalCredited),
+      updatedAt: serverTimestamp(),
+    };
+    if (hasFullBreakdownMap) {
+      (['l1', 'l2', 'l3', 'l4', 'l5'] as const).forEach((k) => {
+        if (breakdownDeltas[k] > 0) {
+          userPatch[`levelEarningsBreakdown.${k}`] = increment(breakdownDeltas[k]);
+        }
+      });
+    } else {
+      userPatch.levelEarningsBreakdown = nextBreakdown;
+    }
+    batch.update(userRef, userPatch);
     await batch.commit();
 
     setState((prev) => ({
@@ -771,16 +942,27 @@ export default function App() {
         // Non-blocking referral lookup backfill
       }
 
-      const fetchSub = async <T,>(subName: string): Promise<T[]> => {
+      const fetchSub = async <T,>(
+        subName: string,
+        orderField: 'createdAt' | 'createdAtTs',
+        pageSize: number
+      ): Promise<{ items: T[]; hasMore: boolean }> => {
         const subPath = `users/${uid}/${subName}`;
         try {
           const q = query(
             collection(db, 'users', uid, subName),
             where('ownerId', '==', uid),
-            limit(50)
+            orderBy(orderField, 'desc'),
+            orderBy(documentId(), 'desc'),
+            limit(pageSize)
           );
           const snap = await getDocs(q);
-          return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<T, 'id'>) }) as T);
+          memberCursorsRef.current[subName] =
+            snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+          return {
+            items: snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<T, 'id'>) }) as T),
+            hasMore: snap.docs.length === pageSize,
+          };
         } catch (err) {
           handleFirestoreError(err, OperationType.LIST, subPath);
         }
@@ -814,33 +996,32 @@ export default function App() {
       };
 
       const [
-        transactions,
-        payouts,
-        withdrawals,
-        activeStakes,
-        walletAddresses,
-        supportTickets,
-        referrals,
-        securityEvents,
+        transactionsRes,
+        payoutsRes,
+        withdrawalsRes,
+        activeStakesRes,
+        walletAddressesRes,
+        supportTicketsRes,
+        referralsRes,
+        securityEventsRes,
         kycSubmission,
         secCfg,
       ] = await Promise.all([
-        fetchSub<TransactionRecord>('transactions'),
-        fetchSub<PayoutRecord>('payouts'),
-        fetchSub<WithdrawalRecord>('withdrawals'),
-        fetchSub<ActiveStake>('stakes'),
-        fetchSub<SavedWalletAddress>('walletAddresses'),
-        fetchSub<SupportTicket>('supportTickets'),
-        fetchSub<ReferralMember>('referrals'),
-        fetchSub<SecurityEventRecord>('securityEvents'),
+        fetchSub<TransactionRecord>('transactions', 'createdAt', MEMBER_PAGE_SIZE),
+        fetchSub<PayoutRecord>('payouts', 'createdAt', MEMBER_PAGE_SIZE),
+        fetchSub<WithdrawalRecord>('withdrawals', 'createdAt', MEMBER_PAGE_SIZE),
+        fetchSub<ActiveStake>('stakes', 'createdAt', MEMBER_SMALL_SUB_LIMIT),
+        fetchSub<SavedWalletAddress>('walletAddresses', 'createdAt', MEMBER_SMALL_SUB_LIMIT),
+        fetchSub<SupportTicket>('supportTickets', 'createdAtTs', MEMBER_PAGE_SIZE),
+        fetchSub<ReferralMember>('referrals', 'createdAt', MEMBER_PAGE_SIZE),
+        fetchSub<SecurityEventRecord>('securityEvents', 'createdAt', MEMBER_PAGE_SIZE),
         fetchKyc(),
         fetchSecurityConfig(),
       ]);
 
+      setHasMoreTransactions(transactionsRes.hasMore);
+      setHasMoreReferrals(referralsRes.hasMore);
       setSecurityConfig(secCfg);
-
-      const byNewestId = <T extends { id: string }>(arr: T[]) =>
-        [...arr].sort((a, b) => b.id.localeCompare(a.id));
 
       setState({
         profile: baseProfile,
@@ -858,14 +1039,14 @@ export default function App() {
         levelEarning,
         levelEarningsBreakdown,
         slvBalance,
-        transactions: byNewestId(transactions),
-        payouts: byNewestId(payouts),
-        withdrawals: byNewestId(withdrawals),
-        activeStakes: byNewestId(activeStakes),
-        walletAddresses: byNewestId(walletAddresses),
-        supportTickets: byNewestId(supportTickets),
-        referrals: byNewestId(referrals),
-        securityEvents: byNewestId(securityEvents),
+        transactions: transactionsRes.items,
+        payouts: payoutsRes.items,
+        withdrawals: withdrawalsRes.items,
+        activeStakes: activeStakesRes.items,
+        walletAddresses: walletAddressesRes.items,
+        supportTickets: supportTicketsRes.items,
+        referrals: referralsRes.items,
+        securityEvents: securityEventsRes.items,
         kycSubmission,
       });
 
@@ -895,67 +1076,415 @@ export default function App() {
     }
   }, [ensureReferralCodeRegistration, logSecurityEvent, showToast, syncPendingCommissions]);
 
+  const handleLoadMoreTransactions = useCallback(async () => {
+    if (!firebaseUser || !hasMoreTransactions || loadingMoreTransactions) return;
+    const cursor = memberCursorsRef.current.transactions;
+    if (!cursor) {
+      setHasMoreTransactions(false);
+      return;
+    }
+    const uid = firebaseUser.uid;
+    setLoadingMoreTransactions(true);
+    try {
+      const snap = await getDocs(
+        query(
+          collection(db, 'users', uid, 'transactions'),
+          where('ownerId', '==', uid),
+          orderBy('createdAt', 'desc'),
+          orderBy(documentId(), 'desc'),
+          startAfter(cursor),
+          limit(MEMBER_PAGE_SIZE)
+        )
+      );
+      memberCursorsRef.current.transactions =
+        snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+      setHasMoreTransactions(snap.docs.length === MEMBER_PAGE_SIZE);
+      if (!snap.empty) {
+        const nextItems = snap.docs.map(
+          (d) => ({ id: d.id, ...(d.data() as Omit<TransactionRecord, 'id'>) }) as TransactionRecord
+        );
+        setState((prev) => {
+          const seen = new Set(prev.transactions.map((t) => t.id));
+          return {
+            ...prev,
+            transactions: [...prev.transactions, ...nextItems.filter((t) => !seen.has(t.id))],
+          };
+        });
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, `users/${uid}/transactions`);
+    } finally {
+      setLoadingMoreTransactions(false);
+    }
+  }, [firebaseUser, hasMoreTransactions, loadingMoreTransactions]);
+
+  const handleLoadMoreReferrals = useCallback(async () => {
+    if (!firebaseUser || !hasMoreReferrals || loadingMoreReferrals) return;
+    const cursor = memberCursorsRef.current.referrals;
+    if (!cursor) {
+      setHasMoreReferrals(false);
+      return;
+    }
+    const uid = firebaseUser.uid;
+    setLoadingMoreReferrals(true);
+    try {
+      const snap = await getDocs(
+        query(
+          collection(db, 'users', uid, 'referrals'),
+          where('ownerId', '==', uid),
+          orderBy('createdAt', 'desc'),
+          orderBy(documentId(), 'desc'),
+          startAfter(cursor),
+          limit(MEMBER_PAGE_SIZE)
+        )
+      );
+      memberCursorsRef.current.referrals =
+        snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+      setHasMoreReferrals(snap.docs.length === MEMBER_PAGE_SIZE);
+      if (!snap.empty) {
+        const nextItems = snap.docs.map(
+          (d) => ({ id: d.id, ...(d.data() as Omit<ReferralMember, 'id'>) }) as ReferralMember
+        );
+        setState((prev) => {
+          const seen = new Set(prev.referrals.map((r) => r.id));
+          return {
+            ...prev,
+            referrals: [...prev.referrals, ...nextItems.filter((r) => !seen.has(r.id))],
+          };
+        });
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, `users/${uid}/referrals`);
+    } finally {
+      setLoadingMoreReferrals(false);
+    }
+  }, [firebaseUser, hasMoreReferrals, loadingMoreReferrals]);
+
+  const mapAdminMemberDoc = (d: QueryDocumentSnapshot<DocumentData>): AdminMemberMetrics => {
+    const data = d.data() as Record<string, unknown>;
+    return {
+      uid: d.id,
+      memberId: String(data.memberId || d.id.slice(0, 6).toUpperCase()),
+      fullName: String(data.fullName || 'Solis Member'),
+      email: String(data.email || ''),
+      roleLabel: String(data.roleLabel || 'Solis Vault Member'),
+      accountStatus: data.accountStatus === 'Active' ? 'Active' : 'Inactive',
+      kycStatus:
+        data.kycStatus === 'Approved' ||
+        data.kycStatus === 'Pending' ||
+        data.kycStatus === 'Rejected'
+          ? data.kycStatus
+          : 'Unverified',
+      referredBy: String(data.referredBy || ''),
+      isFrozen: Boolean(data.isFrozen),
+      frozenReason: String(data.frozenReason || ''),
+      totalStaked: Number(data.totalStaked || 0),
+      incomeWallet: Number(data.incomeWallet || 0),
+      activationWallet: Number(data.activationWallet || 0),
+      totalEarning: Number(data.totalEarning || 0),
+      levelEarning: Number(data.levelEarning || 0),
+      slvBalance: Number(data.slvBalance || 0),
+    };
+  };
+
   const loadAdminQueues = useCallback(async () => {
     if (!isAdmin) return;
     setAdminLoading(true);
     try {
-      const [wdSnap, kycSnap, tkSnap, usersSnap] = await Promise.all([
-        getDocs(query(collection(db, 'adminWithdrawals'), limit(100))),
-        getDocs(query(collection(db, 'kycSubmissions'), limit(100))),
-        getDocs(query(collection(db, 'adminTickets'), limit(100))),
-        getDocs(query(collection(db, 'users'), limit(200))),
+      const [
+        wdSnap,
+        depSnap,
+        kycSnap,
+        tkSnap,
+        inqSnap,
+        usersSnap,
+        pendingWdCount,
+        pendingDepCount,
+        pendingKycCount,
+        openTkCount,
+        newInqCount,
+        totalUsersCount,
+      ] = await Promise.all([
+        getDocs(
+          query(
+            collection(db, 'adminWithdrawals'),
+            orderBy('createdAt', 'desc'),
+            orderBy(documentId(), 'desc'),
+            limit(ADMIN_QUEUE_PAGE_SIZE)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'adminDeposits'),
+            orderBy('createdAt', 'desc'),
+            limit(ADMIN_QUEUE_PAGE_SIZE)
+          )
+        ).catch(() => null),
+        getDocs(
+          query(
+            collection(db, 'kycSubmissions'),
+            orderBy('updatedAt', 'desc'),
+            orderBy(documentId(), 'desc'),
+            limit(ADMIN_QUEUE_PAGE_SIZE)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'adminTickets'),
+            orderBy('createdAtTs', 'desc'),
+            orderBy(documentId(), 'desc'),
+            limit(ADMIN_QUEUE_PAGE_SIZE)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'publicInquiries'),
+            orderBy('createdAt', 'desc'),
+            limit(ADMIN_QUEUE_PAGE_SIZE)
+          )
+        ).catch(() => null),
+        getDocs(
+          query(
+            collection(db, 'users'),
+            orderBy('updatedAt', 'desc'),
+            orderBy(documentId(), 'desc'),
+            limit(ADMIN_MEMBERS_PAGE_SIZE)
+          )
+        ),
+        getCountFromServer(
+          query(collection(db, 'adminWithdrawals'), where('status', '==', 'Processing'))
+        ).catch(() => null),
+        getCountFromServer(
+          query(collection(db, 'adminDeposits'), where('status', '==', 'Pending'))
+        ).catch(() => null),
+        getCountFromServer(
+          query(collection(db, 'kycSubmissions'), where('status', '==', 'Pending'))
+        ).catch(() => null),
+        getCountFromServer(
+          query(collection(db, 'adminTickets'), where('status', '==', 'Open'))
+        ).catch(() => null),
+        getCountFromServer(
+          query(collection(db, 'publicInquiries'), where('status', '==', 'New'))
+        ).catch(() => null),
+        getCountFromServer(collection(db, 'users')).catch(() => null),
       ]);
 
-      const byNewest = <T extends { id: string }>(arr: T[]) =>
-        [...arr].sort((a, b) => b.id.localeCompare(a.id));
+      adminCursorsRef.current = {
+        withdrawals: wdSnap.docs.length > 0 ? wdSnap.docs[wdSnap.docs.length - 1] : null,
+        deposits:
+          depSnap && depSnap.docs.length > 0 ? depSnap.docs[depSnap.docs.length - 1] : null,
+        kyc: kycSnap.docs.length > 0 ? kycSnap.docs[kycSnap.docs.length - 1] : null,
+        tickets: tkSnap.docs.length > 0 ? tkSnap.docs[tkSnap.docs.length - 1] : null,
+        inquiries:
+          inqSnap && inqSnap.docs.length > 0 ? inqSnap.docs[inqSnap.docs.length - 1] : null,
+        members: usersSnap.docs.length > 0 ? usersSnap.docs[usersSnap.docs.length - 1] : null,
+      };
+      setAdminHasMore({
+        withdrawals: wdSnap.docs.length === ADMIN_QUEUE_PAGE_SIZE,
+        deposits: Boolean(depSnap && depSnap.docs.length === ADMIN_QUEUE_PAGE_SIZE),
+        kyc: kycSnap.docs.length === ADMIN_QUEUE_PAGE_SIZE,
+        tickets: tkSnap.docs.length === ADMIN_QUEUE_PAGE_SIZE,
+        inquiries: Boolean(inqSnap && inqSnap.docs.length === ADMIN_QUEUE_PAGE_SIZE),
+        members: usersSnap.docs.length === ADMIN_MEMBERS_PAGE_SIZE,
+      });
 
-      setAdminWithdrawals(
-        byNewest(
-          wdSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminWithdrawalRecord, 'id'>) }))
-        )
+      const wdItems = wdSnap.docs.map(
+        (d) => ({ id: d.id, ...(d.data() as Omit<AdminWithdrawalRecord, 'id'>) })
       );
-      setAdminKycList(
-        kycSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<KycSubmission, 'id'>) }))
+      const depItems = depSnap
+        ? depSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminDepositRecord, 'id'>) }))
+        : [];
+      const kycItems = kycSnap.docs.map(
+        (d) => ({ id: d.id, ...(d.data() as Omit<KycSubmission, 'id'>) })
       );
-      setAdminTickets(
-        byNewest(
-          tkSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminSupportTicket, 'id'>) }))
-        )
+      const tkItems = tkSnap.docs.map(
+        (d) => ({ id: d.id, ...(d.data() as Omit<AdminSupportTicket, 'id'>) })
       );
-      setAdminMembers(
-        usersSnap.docs.map((d) => {
-          const data = d.data() as Record<string, unknown>;
-          return {
-            uid: d.id,
-            memberId: String(data.memberId || d.id.slice(0, 6).toUpperCase()),
-            fullName: String(data.fullName || 'Solis Member'),
-            email: String(data.email || ''),
-            roleLabel: String(data.roleLabel || 'Solis Vault Member'),
-            accountStatus: data.accountStatus === 'Active' ? 'Active' : 'Inactive',
-            kycStatus:
-              data.kycStatus === 'Approved' ||
-              data.kycStatus === 'Pending' ||
-              data.kycStatus === 'Rejected'
-                ? data.kycStatus
-                : 'Unverified',
-            referredBy: String(data.referredBy || ''),
-            isFrozen: Boolean(data.isFrozen),
-            frozenReason: String(data.frozenReason || ''),
-            totalStaked: Number(data.totalStaked || 0),
-            incomeWallet: Number(data.incomeWallet || 0),
-            activationWallet: Number(data.activationWallet || 0),
-            totalEarning: Number(data.totalEarning || 0),
-            levelEarning: Number(data.levelEarning || 0),
-            slvBalance: Number(data.slvBalance || 0),
-          };
-        })
-      );
+      const inqItems = inqSnap
+        ? inqSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PublicInquiryRecord, 'id'>) }))
+        : [];
+      const memberItems = usersSnap.docs.map(mapAdminMemberDoc);
+
+      setAdminWithdrawals(wdItems);
+      setAdminDeposits(depItems);
+      setAdminKycList(kycItems);
+      setAdminTickets(tkItems);
+      setPublicInquiries(inqItems);
+      setAdminMembers(memberItems);
+      setAdminCounts({
+        pendingWithdrawals:
+          pendingWdCount?.data().count ??
+          wdItems.filter((w) => w.status === 'Pending' || w.status === 'Processing').length,
+        pendingDeposits:
+          pendingDepCount?.data().count ?? depItems.filter((d) => d.status === 'Pending').length,
+        pendingKyc:
+          pendingKycCount?.data().count ?? kycItems.filter((k) => k.status === 'Pending').length,
+        openTickets:
+          openTkCount?.data().count ?? tkItems.filter((t) => t.status !== 'Resolved').length,
+        newInquiries:
+          newInqCount?.data().count ?? inqItems.filter((q) => q.status === 'New').length,
+        totalMembers: totalUsersCount?.data().count ?? memberItems.length,
+      });
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'adminQueues');
     } finally {
       setAdminLoading(false);
     }
   }, [isAdmin]);
+
+  const handleLoadMoreAdminQueue = useCallback(
+    async (queue: 'withdrawals' | 'deposits' | 'kyc' | 'tickets' | 'inquiries' | 'members') => {
+      if (!isAdmin || !adminHasMore[queue] || adminLoadingMore[queue]) return;
+      const cursor = adminCursorsRef.current[queue];
+      if (!cursor) {
+        setAdminHasMore((prev) => ({ ...prev, [queue]: false }));
+        return;
+      }
+      setAdminLoadingMore((prev) => ({ ...prev, [queue]: true }));
+      try {
+        if (queue === 'withdrawals') {
+          const snap = await getDocs(
+            query(
+              collection(db, 'adminWithdrawals'),
+              orderBy('createdAt', 'desc'),
+              orderBy(documentId(), 'desc'),
+              startAfter(cursor),
+              limit(ADMIN_QUEUE_PAGE_SIZE)
+            )
+          );
+          adminCursorsRef.current.withdrawals =
+            snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+          setAdminHasMore((prev) => ({
+            ...prev,
+            withdrawals: snap.docs.length === ADMIN_QUEUE_PAGE_SIZE,
+          }));
+          const next = snap.docs.map(
+            (d) => ({ id: d.id, ...(d.data() as Omit<AdminWithdrawalRecord, 'id'>) })
+          );
+          setAdminWithdrawals((prev) => {
+            const seen = new Set(prev.map((x) => x.id));
+            return [...prev, ...next.filter((x) => !seen.has(x.id))];
+          });
+        } else if (queue === 'kyc') {
+          const snap = await getDocs(
+            query(
+              collection(db, 'kycSubmissions'),
+              orderBy('updatedAt', 'desc'),
+              orderBy(documentId(), 'desc'),
+              startAfter(cursor),
+              limit(ADMIN_QUEUE_PAGE_SIZE)
+            )
+          );
+          adminCursorsRef.current.kyc =
+            snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+          setAdminHasMore((prev) => ({
+            ...prev,
+            kyc: snap.docs.length === ADMIN_QUEUE_PAGE_SIZE,
+          }));
+          const next = snap.docs.map(
+            (d) => ({ id: d.id, ...(d.data() as Omit<KycSubmission, 'id'>) })
+          );
+          setAdminKycList((prev) => {
+            const seen = new Set(prev.map((x) => x.ownerId));
+            return [...prev, ...next.filter((x) => !seen.has(x.ownerId))];
+          });
+        } else if (queue === 'tickets') {
+          const snap = await getDocs(
+            query(
+              collection(db, 'adminTickets'),
+              orderBy('createdAtTs', 'desc'),
+              orderBy(documentId(), 'desc'),
+              startAfter(cursor),
+              limit(ADMIN_QUEUE_PAGE_SIZE)
+            )
+          );
+          adminCursorsRef.current.tickets =
+            snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+          setAdminHasMore((prev) => ({
+            ...prev,
+            tickets: snap.docs.length === ADMIN_QUEUE_PAGE_SIZE,
+          }));
+          const next = snap.docs.map(
+            (d) => ({ id: d.id, ...(d.data() as Omit<AdminSupportTicket, 'id'>) })
+          );
+          setAdminTickets((prev) => {
+            const seen = new Set(prev.map((x) => x.id));
+            return [...prev, ...next.filter((x) => !seen.has(x.id))];
+          });
+        } else if (queue === 'deposits') {
+          const snap = await getDocs(
+            query(
+              collection(db, 'adminDeposits'),
+              orderBy('createdAt', 'desc'),
+              startAfter(cursor),
+              limit(ADMIN_QUEUE_PAGE_SIZE)
+            )
+          );
+          adminCursorsRef.current.deposits =
+            snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+          setAdminHasMore((prev) => ({
+            ...prev,
+            deposits: snap.docs.length === ADMIN_QUEUE_PAGE_SIZE,
+          }));
+          const next = snap.docs.map(
+            (d) => ({ id: d.id, ...(d.data() as Omit<AdminDepositRecord, 'id'>) })
+          );
+          setAdminDeposits((prev) => {
+            const seen = new Set(prev.map((x) => x.id));
+            return [...prev, ...next.filter((x) => !seen.has(x.id))];
+          });
+        } else if (queue === 'inquiries') {
+          const snap = await getDocs(
+            query(
+              collection(db, 'publicInquiries'),
+              orderBy('createdAt', 'desc'),
+              startAfter(cursor),
+              limit(ADMIN_QUEUE_PAGE_SIZE)
+            )
+          );
+          adminCursorsRef.current.inquiries =
+            snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+          setAdminHasMore((prev) => ({
+            ...prev,
+            inquiries: snap.docs.length === ADMIN_QUEUE_PAGE_SIZE,
+          }));
+          const next = snap.docs.map(
+            (d) => ({ id: d.id, ...(d.data() as Omit<PublicInquiryRecord, 'id'>) })
+          );
+          setPublicInquiries((prev) => {
+            const seen = new Set(prev.map((x) => x.id));
+            return [...prev, ...next.filter((x) => !seen.has(x.id))];
+          });
+        } else {
+          const snap = await getDocs(
+            query(
+              collection(db, 'users'),
+              orderBy('updatedAt', 'desc'),
+              orderBy(documentId(), 'desc'),
+              startAfter(cursor),
+              limit(ADMIN_MEMBERS_PAGE_SIZE)
+            )
+          );
+          adminCursorsRef.current.members =
+            snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+          setAdminHasMore((prev) => ({
+            ...prev,
+            members: snap.docs.length === ADMIN_MEMBERS_PAGE_SIZE,
+          }));
+          const next = snap.docs.map(mapAdminMemberDoc);
+          setAdminMembers((prev) => {
+            const seen = new Set(prev.map((x) => x.uid));
+            return [...prev, ...next.filter((x) => !seen.has(x.uid))];
+          });
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, `adminQueues/${queue}`);
+      } finally {
+        setAdminLoadingMore((prev) => ({ ...prev, [queue]: false }));
+      }
+    },
+    [adminHasMore, adminLoadingMore, isAdmin]
+  );
 
   useEffect(() => {
     getRedirectResult(auth)
@@ -988,12 +1517,18 @@ export default function App() {
   }, [loadMemberData]);
 
   useEffect(() => {
-    if (activeSection === 'admin' && isAdmin) {
+    if (firebaseUser?.emailVerified && portalRoute === 'login') {
+      navigatePortal('member');
+    }
+  }, [firebaseUser, portalRoute, navigatePortal]);
+
+  useEffect(() => {
+    if (portalRoute === 'admin' && isAdmin) {
       loadAdminQueues().catch((err) => {
         showToast(parseFirestoreLoadError(err).title);
       });
     }
-  }, [activeSection, isAdmin, loadAdminQueues, showToast]);
+  }, [portalRoute, isAdmin, loadAdminQueues, showToast]);
 
   const handleGoogleSignIn = async (
     mode: 'login' | 'register',
@@ -1161,11 +1696,14 @@ export default function App() {
 
     try {
       const batch = writeBatch(db);
-      batch.update(doc(db, 'users', uid), {
+      const userActivatePatch: Record<string, unknown> = {
         accountStatus: 'Active',
-        activationWallet: nextActivation,
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (useBalance) {
+        userActivatePatch.activationWallet = increment(-fee);
+      }
+      batch.update(doc(db, 'users', uid), userActivatePatch);
       batch.set(doc(db, 'users', uid, 'transactions', txId), {
         ownerId: uid,
         type: newTx.type,
@@ -1197,33 +1735,86 @@ export default function App() {
     showToast(`Member ID ${state.profile.memberId} is now Active.`);
   };
 
-  const handleDeposit = async (amount: number, networkLabel: string, txHash: string) => {
-    if (!firebaseUser) return;
+  const handleDeposit = async (
+    amount: number,
+    networkLabel: string,
+    txHash: string,
+    onChainMeta?: { verified: boolean; blockNumber: number | null },
+    invoiceId?: string
+  ): Promise<boolean> => {
+    if (!firebaseUser) return false;
     if (state.isFrozen) {
       showToast('Account is currently frozen by compliance.');
-      return;
+      return false;
     }
+    const cleanHash = txHash.trim();
+    if (
+      !Number.isFinite(amount) ||
+      amount < 1 ||
+      amount > 1_000_000
+    ) {
+      showToast('Deposit amount must be between $1 and $1,000,000.');
+      return false;
+    }
+    if (cleanHash.length < 16 || cleanHash.length > 128 || !/^[a-zA-Z0-9]+$/.test(cleanHash)) {
+      showToast('Provide a valid alphanumeric on-chain transaction hash (16–128 chars).');
+      return false;
+    }
+
     const uid = firebaseUser.uid;
+    const hashKey = cleanHash.toLowerCase();
+    try {
+      const existingHash = await getDoc(doc(db, 'txHashRegistry', hashKey));
+      if (existingHash.exists()) {
+        showToast('This transaction hash has already been submitted.');
+        return false;
+      }
+    } catch {
+      // Proceed to atomic batch where security rules still enforce uniqueness
+    }
+
     const today = formatDateShort();
-    const txId = `dep-${Date.now()}`;
-    const nextActivation = state.activationWallet + amount;
+    const depId = `dep-${Date.now()}`;
+    const txId = `tx-${depId}`;
     const newTx: TransactionRecord = {
       id: txId,
       type: 'Deposit',
-      description: `${networkLabel} deposit (${txHash.slice(0, 10)}...)`,
+      description: `${networkLabel} deposit pending verification (${cleanHash.slice(0, 10)}...)`,
       amount,
       currency: 'USD',
-      status: 'Completed',
+      status: 'Pending',
       date: today,
-      txHash,
+      txHash: cleanHash,
     };
 
     try {
       const batch = writeBatch(db);
-      batch.update(doc(db, 'users', uid), {
-        activationWallet: nextActivation,
-        updatedAt: serverTimestamp(),
+      batch.set(doc(db, 'txHashRegistry', hashKey), {
+        ownerId: uid,
+        txHash: cleanHash,
+        depositId: depId,
+        network: networkLabel.slice(0, 60),
+        createdAt: serverTimestamp(),
       });
+      const depositPayload: Record<string, unknown> = {
+        ownerId: uid,
+        memberId: state.profile.memberId,
+        memberName: (state.profile.fullName || 'Member').slice(0, 100),
+        memberEmail: (state.profile.email || firebaseUser.email || 'unknown@local').slice(0, 160),
+        amount,
+        network: networkLabel.slice(0, 60),
+        txHash: cleanHash,
+        status: 'Pending',
+        onChainVerified: Boolean(onChainMeta?.verified),
+        onChainBlock: onChainMeta?.blockNumber ?? null,
+        date: today,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (invoiceId) {
+        depositPayload.invoiceId = invoiceId.slice(0, 80);
+      }
+      batch.set(doc(db, 'adminDeposits', depId), depositPayload);
       batch.set(doc(db, 'users', uid, 'transactions', txId), {
         ownerId: uid,
         type: newTx.type,
@@ -1232,20 +1823,29 @@ export default function App() {
         currency: newTx.currency,
         status: newTx.status,
         date: newTx.date,
-        txHash,
+        txHash: cleanHash,
         createdAt: serverTimestamp(),
       });
+      if (invoiceId) {
+        batch.update(doc(db, 'gatewayInvoices', invoiceId), {
+          status: 'Submitted',
+          txHash: cleanHash,
+          updatedAt: serverTimestamp(),
+        });
+      }
       await batch.commit();
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
+      handleFirestoreError(err, OperationType.WRITE, `adminDeposits/${depId}`);
+      showToast('Deposit submission failed. Please ensure the TX hash is unique and valid.');
+      return false;
     }
 
     setState((prev) => ({
       ...prev,
-      activationWallet: nextActivation,
       transactions: [newTx, ...prev.transactions],
     }));
-    showToast(`$${amount.toFixed(2)} credited to Activation Wallet.`);
+    showToast(`Deposit of $${amount.toFixed(2)} submitted for verification. Funds credit after approval.`);
+    return true;
   };
 
   const handleStake = async (plan: StakingPlan, amount: number) => {
@@ -1944,7 +2544,14 @@ export default function App() {
     // Owner Admin: bulk daily profit accrual across all active member vaults platform-wide
     let usersSnap;
     try {
-      usersSnap = await getDocs(query(collection(db, 'users'), limit(100)));
+      usersSnap = await getDocs(
+        query(
+          collection(db, 'users'),
+          where('accountStatus', '==', 'Active'),
+          orderBy('updatedAt', 'desc'),
+          limit(100)
+        )
+      );
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'users');
     }
@@ -1974,6 +2581,7 @@ export default function App() {
             query(
               collection(db, 'users', memberUid, 'stakes'),
               where('ownerId', '==', memberUid),
+              where('status', '==', 'Running'),
               limit(50)
             )
           );
@@ -2528,11 +3136,13 @@ export default function App() {
       }
 
       const resolvedCode = String(sData.memberId || cleanCode);
-      await ensureReferralCodeRegistration(uid, state.profile.memberId, state.profile.fullName, resolvedCode);
-      await updateDoc(doc(db, 'users', uid), {
-        referredBy: resolvedCode,
-        updatedAt: serverTimestamp(),
-      });
+      await ensureReferralCodeRegistration(
+        uid,
+        state.profile.memberId,
+        state.profile.fullName,
+        resolvedCode,
+        true
+      );
       setState((prev) => ({ ...prev, referredBy: resolvedCode }));
       showToast(`Linked permanently to sponsor ${resolvedCode}.`);
       return true;
@@ -3230,6 +3840,12 @@ export default function App() {
     setAdminWithdrawals((prev) =>
       prev.map((w) => (w.id === item.id ? { ...w, status: decision, reviewerNote: cleanNote } : w))
     );
+    if (item.status === 'Pending' || item.status === 'Processing') {
+      setAdminCounts((prev) => ({
+        ...prev,
+        pendingWithdrawals: Math.max(0, prev.pendingWithdrawals - 1),
+      }));
+    }
     if (firebaseUser && item.ownerId === firebaseUser.uid) {
       setState((prev) => ({
         ...prev,
@@ -3247,6 +3863,117 @@ export default function App() {
         ? `Approved withdrawal ${formatDateShort()} for ${item.memberId}.`
         : `Rejected withdrawal and refunded $${item.amount.toFixed(2)} to ${item.memberId}.`
     );
+  };
+
+  const handleAdminDecideDeposit = async (
+    item: AdminDepositRecord,
+    decision: 'Completed' | 'Rejected',
+    note: string,
+    onChainMeta?: { verified: boolean; blockNumber: number | null }
+  ) => {
+    if (!isAdmin) return;
+    const cleanNote = note.trim().slice(0, 300);
+    const txId = `tx-${item.id}`;
+    try {
+      const batch = writeBatch(db);
+      const depositUpdate: Record<string, unknown> = {
+        status: decision,
+        reviewerNote: cleanNote,
+        updatedAt: serverTimestamp(),
+      };
+      if (onChainMeta) {
+        depositUpdate.onChainVerified = Boolean(onChainMeta.verified);
+        depositUpdate.onChainBlock = onChainMeta.blockNumber ?? null;
+      }
+      batch.update(doc(db, 'adminDeposits', item.id), depositUpdate);
+      const txSnap = await getDoc(doc(db, 'users', item.ownerId, 'transactions', txId));
+      if (txSnap.exists()) {
+        batch.update(doc(db, 'users', item.ownerId, 'transactions', txId), {
+          status: decision,
+        });
+      }
+      if (decision === 'Completed') {
+        batch.update(doc(db, 'users', item.ownerId), {
+          activationWallet: increment(item.amount),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      if (item.invoiceId) {
+        batch.update(doc(db, 'gatewayInvoices', item.invoiceId), {
+          status: decision === 'Completed' ? 'Paid' : 'Cancelled',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `adminDeposits/${item.id}`);
+      return;
+    }
+
+    setAdminDeposits((prev) =>
+      prev.map((d) =>
+        d.id === item.id
+          ? {
+              ...d,
+              status: decision,
+              reviewerNote: cleanNote,
+              ...(onChainMeta
+                ? { onChainVerified: onChainMeta.verified, onChainBlock: onChainMeta.blockNumber }
+                : {}),
+            }
+          : d
+      )
+    );
+    if (item.status === 'Pending') {
+      setAdminCounts((prev) => ({
+        ...prev,
+        pendingDeposits: Math.max(0, prev.pendingDeposits - 1),
+      }));
+    }
+    if (firebaseUser && item.ownerId === firebaseUser.uid) {
+      setState((prev) => ({
+        ...prev,
+        activationWallet:
+          decision === 'Completed' ? prev.activationWallet + item.amount : prev.activationWallet,
+        transactions: prev.transactions.map((tx) =>
+          tx.id === txId ? { ...tx, status: decision } : tx
+        ),
+      }));
+    }
+    showToast(
+      decision === 'Completed'
+        ? `Approved deposit and credited $${item.amount.toFixed(2)} to ${item.memberId}.`
+        : `Rejected deposit request for ${item.memberId}.`
+    );
+  };
+
+  const handleAdminUpdateInquiry = async (
+    item: PublicInquiryRecord,
+    status: PublicInquiryRecord['status'],
+    note: string
+  ) => {
+    if (!isAdmin) return;
+    const cleanNote = note.trim().slice(0, 500);
+    try {
+      await updateDoc(doc(db, 'publicInquiries', item.id), {
+        status,
+        adminNote: cleanNote,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `publicInquiries/${item.id}`);
+      return;
+    }
+    setPublicInquiries((prev) =>
+      prev.map((q) => (q.id === item.id ? { ...q, status, adminNote: cleanNote } : q))
+    );
+    if (item.status === 'New' && status !== 'New') {
+      setAdminCounts((prev) => ({
+        ...prev,
+        newInquiries: Math.max(0, prev.newInquiries - 1),
+      }));
+    }
+    showToast(`Inquiry marked as ${status}.`);
   };
 
   const handleAdminDecideKyc = async (
@@ -3281,6 +4008,12 @@ export default function App() {
         k.ownerId === item.ownerId ? { ...k, status: decision, reviewerNote: cleanNote } : k
       )
     );
+    if (item.status === 'Pending') {
+      setAdminCounts((prev) => ({
+        ...prev,
+        pendingKyc: Math.max(0, prev.pendingKyc - 1),
+      }));
+    }
     if (firebaseUser && item.ownerId === firebaseUser.uid) {
       setState((prev) => ({
         ...prev,
@@ -3478,6 +4211,17 @@ export default function App() {
     setAdminTickets((prev) =>
       prev.map((t) => (t.id === item.id ? { ...t, status: nextStatus, reply: cleanReply } : t))
     );
+    if (item.status === 'Open' && nextStatus !== 'Open') {
+      setAdminCounts((prev) => ({
+        ...prev,
+        openTickets: Math.max(0, prev.openTickets - 1),
+      }));
+    } else if (item.status !== 'Open' && nextStatus === 'Open') {
+      setAdminCounts((prev) => ({
+        ...prev,
+        openTickets: prev.openTickets + 1,
+      }));
+    }
     if (firebaseUser && item.ownerId === firebaseUser.uid) {
       setState((prev) => ({
         ...prev,
@@ -3682,6 +4426,64 @@ export default function App() {
     );
   }
 
+  // Standalone Public Solis Vault Portal (always accessible at "/")
+  if (portalRoute === 'public' && (!firebaseUser || !firebaseUser.emailVerified)) {
+    return (
+      <SdVaultsPortal
+        onCopyText={handleCopyText}
+        onRequestAuth={() => navigatePortal('login')}
+        onRequestAdmin={() => navigatePortal('admin')}
+      />
+    );
+  }
+
+  // Standalone Public Portal when explicitly navigated to "/" while signed in
+  if (portalRoute === 'public' && firebaseUser && firebaseUser.emailVerified) {
+    return (
+      <SdVaultsPortal
+        state={state}
+        ownerUid={firebaseUser.uid}
+        isAdmin={isAdmin}
+        onNavigate={(section) => {
+          if (section === 'admin') {
+            navigatePortal('admin');
+          } else {
+            setActiveSection(section);
+            navigatePortal('member');
+          }
+        }}
+        onOpenActivateModal={() => {
+          setActivateModalOpen(true);
+          navigatePortal('member');
+        }}
+        onOpenQuickDepositModal={() => {
+          setQuickDepositModalOpen(true);
+          navigatePortal('member');
+        }}
+        onCreateTicket={handleCreateTicket}
+        onSubmitDeposit={handleDeposit}
+        onCopyText={handleCopyText}
+        onRequestAdmin={() => navigatePortal('admin')}
+        onSignOut={handleSignOut}
+      />
+    );
+  }
+
+  // Standalone Admin Operations Portal ("/admin")
+  if (portalRoute === 'admin' && !firebaseUser) {
+    return (
+      <AdminPortalAuthGate
+        loading={authLoading}
+        error={authError}
+        notice={authNotice}
+        onGoogleSignIn={() => handleGoogleSignIn('login')}
+        onEmailAuth={handleEmailAuth}
+        onGoPublicPortal={() => navigatePortal('public')}
+        onGoMemberLogin={() => navigatePortal('login')}
+      />
+    );
+  }
+
   if (!firebaseUser) {
     return (
       <AuthGateView
@@ -3692,6 +4494,7 @@ export default function App() {
         onGoogleSignIn={handleGoogleSignIn}
         onEmailAuth={handleEmailAuth}
         onPasswordReset={handlePasswordReset}
+        onOpenPortal={() => navigatePortal('public')}
       />
     );
   }
@@ -3705,6 +4508,70 @@ export default function App() {
         onRefreshVerification={handleRefreshVerification}
         onSignOut={handleSignOut}
       />
+    );
+  }
+
+  // Dedicated standalone Admin Portal for authenticated users on "/admin"
+  if (portalRoute === 'admin') {
+    if (!isAdmin) {
+      return (
+        <AdminPortalAccessDenied
+          email={firebaseUser.email || ''}
+          onGoPublicPortal={() => navigatePortal('public')}
+          onGoMemberPortal={() => {
+            setActiveSection('dashboard');
+            navigatePortal('member');
+          }}
+          onSignOut={handleSignOut}
+        />
+      );
+    }
+    return (
+      <>
+        <AdminPortalShell
+          adminEmail={firebaseUser.email || ''}
+          onGoPublicPortal={() => navigatePortal('public')}
+          onGoMemberPortal={() => {
+            setActiveSection('dashboard');
+            navigatePortal('member');
+          }}
+          onSignOut={handleSignOut}
+        >
+          <AdminConsoleView
+            adminOwnerUid={firebaseUser.uid}
+            withdrawals={adminWithdrawals}
+            deposits={adminDeposits}
+            kycSubmissions={adminKycList}
+            tickets={adminTickets}
+            inquiries={publicInquiries}
+            members={adminMembers}
+            counts={adminCounts}
+            hasMore={adminHasMore}
+            loadingMore={adminLoadingMore}
+            onLoadMore={handleLoadMoreAdminQueue}
+            loading={adminLoading}
+            onRefresh={loadAdminQueues}
+            onDecideWithdrawal={handleAdminDecideWithdrawal}
+            onDecideDeposit={handleAdminDecideDeposit}
+            onBulkDecideWithdrawals={handleAdminBulkDecideWithdrawals}
+            onDecideKyc={handleAdminDecideKyc}
+            onBulkDecideKyc={handleAdminBulkDecideKyc}
+            onRespondTicket={handleAdminRespondTicket}
+            onUpdateInquiry={handleAdminUpdateInquiry}
+            onUpdateMemberControl={handleAdminUpdateMemberControl}
+            onAdjustMemberBalance={handleAdminAdjustBalance}
+          />
+        </AdminPortalShell>
+        {toast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-5 right-5 z-[120] px-4 py-2.5 rounded-xl bg-[var(--sv-surface-elevated)] border border-[var(--sv-accent-border)] shadow-xl text-xs font-semibold text-[var(--sv-text-primary)]"
+          >
+            {toast}
+          </div>
+        )}
+      </>
     );
   }
 
@@ -3790,7 +4657,7 @@ export default function App() {
         activeSection={activeSection}
         isAdmin={isAdmin}
         kycStatus={state.kycStatus}
-        onSelectSection={setActiveSection}
+        onSelectSection={handleSelectMemberSection}
         onSignOut={handleSignOut}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
@@ -3802,7 +4669,7 @@ export default function App() {
           profile={state.profile}
           totalStaked={state.totalStaked}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
-          onNavigate={setActiveSection}
+          onNavigate={handleSelectMemberSection}
           onResetDemo={handleResetDemo}
           onSignOut={handleSignOut}
         />
@@ -3835,7 +4702,24 @@ export default function App() {
               state={state}
               onNavigate={setActiveSection}
               onOpenActivateModal={() => setActivateModalOpen(true)}
+              onOpenQuickDepositModal={() => setQuickDepositModalOpen(true)}
               onCopyText={handleCopyText}
+            />
+          )}
+
+          {activeSection === 'customer-portal' && (
+            <CustomerPortalView
+              state={state}
+              ownerUid={firebaseUser.uid}
+              securityConfig={securityConfig}
+              isAdmin={isAdmin}
+              onNavigate={handleSelectMemberSection}
+              onOpenActivateModal={() => setActivateModalOpen(true)}
+              onOpenQuickDepositModal={() => setQuickDepositModalOpen(true)}
+              onCreateTicket={handleCreateTicket}
+              onSubmitDeposit={handleDeposit}
+              onCopyText={handleCopyText}
+              onSignOut={handleSignOut}
             />
           )}
 
@@ -3872,6 +4756,17 @@ export default function App() {
             />
           )}
 
+          {activeSection === 'crypto-gateway' && (
+            <CryptoGatewayView
+              state={state}
+              ownerUid={firebaseUser.uid}
+              onSubmitDeposit={handleDeposit}
+              onCopyText={handleCopyText}
+              onNavigate={handleSelectMemberSection}
+              onNotify={showToast}
+            />
+          )}
+
           {activeSection === 'withdrawals' && (
             <WithdrawalsView
               state={state}
@@ -3893,7 +4788,14 @@ export default function App() {
             />
           )}
 
-          {activeSection === 'transactions' && <TransactionsView state={state} />}
+          {activeSection === 'transactions' && (
+            <TransactionsView
+              state={state}
+              hasMore={hasMoreTransactions}
+              loadingMore={loadingMoreTransactions}
+              onLoadMore={handleLoadMoreTransactions}
+            />
+          )}
 
           {activeSection === 'direct-referrals' && (
             <DirectReferralsView
@@ -3903,6 +4805,9 @@ export default function App() {
               onRecordReferralStake={handleRecordReferralStake}
               onSyncCommissions={handleSyncNetworkCommissions}
               onBindReferralCode={handleBindReferralCode}
+              hasMore={hasMoreReferrals}
+              loadingMore={loadingMoreReferrals}
+              onLoadMore={handleLoadMoreReferrals}
             />
           )}
 
@@ -3963,25 +4868,6 @@ export default function App() {
           {activeSection === 'downloads' && (
             <DownloadsView onDownload={(title) => showToast(`Downloaded ${title}.`)} />
           )}
-
-          {activeSection === 'admin' && isAdmin && (
-            <AdminConsoleView
-              adminOwnerUid={firebaseUser.uid}
-              withdrawals={adminWithdrawals}
-              kycSubmissions={adminKycList}
-              tickets={adminTickets}
-              members={adminMembers}
-              loading={adminLoading}
-              onRefresh={loadAdminQueues}
-              onDecideWithdrawal={handleAdminDecideWithdrawal}
-              onBulkDecideWithdrawals={handleAdminBulkDecideWithdrawals}
-              onDecideKyc={handleAdminDecideKyc}
-              onBulkDecideKyc={handleAdminBulkDecideKyc}
-              onRespondTicket={handleAdminRespondTicket}
-              onUpdateMemberControl={handleAdminUpdateMemberControl}
-              onAdjustMemberBalance={handleAdminAdjustBalance}
-            />
-          )}
         </main>
       </div>
 
@@ -3991,6 +4877,14 @@ export default function App() {
         activationBalance={state.activationWallet}
         onClose={() => setActivateModalOpen(false)}
         onActivateNow={handleActivateId}
+        onGoToDeposit={setActiveSection}
+      />
+
+      <QuickDepositModal
+        open={quickDepositModalOpen}
+        activationWallet={state.activationWallet}
+        onClose={() => setQuickDepositModalOpen(false)}
+        onCopyText={handleCopyText}
         onGoToDeposit={setActiveSection}
       />
 

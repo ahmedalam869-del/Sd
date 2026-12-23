@@ -40,15 +40,13 @@ import { DOWNLOAD_RESOURCES, SUPPORTED_COUNTRIES } from '../../data/initialState
 import { NetworkTreeChart } from '../NetworkTreeChart';
 import { VipMilestoneBadge } from '../VipMilestoneBadge';
 import { THEME_OPTIONS, useTheme } from '../../theme/ThemeContext';
+import { useCurrency } from '../../currency/CurrencyContext';
 import { computeTierQualifications } from '../../utils/commissions';
 import {
   buildOtpAuthUri,
   formatSecretForDisplay,
   generateBase32Secret,
 } from '../../utils/totp';
-
-const formatUsd = (amount: number) =>
-  `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /* -------------------------------------------------------------------------- */
 /*                            DIRECT REFERRALS VIEW                           */
@@ -60,6 +58,9 @@ interface DirectReferralsViewProps {
   onRecordReferralStake: (referralId: string, stakeAmount: number) => Promise<void>;
   onSyncCommissions: () => Promise<void>;
   onBindReferralCode: (code: string) => Promise<boolean>;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => Promise<void>;
 }
 
 export const DirectReferralsView: React.FC<DirectReferralsViewProps> = ({
@@ -69,7 +70,11 @@ export const DirectReferralsView: React.FC<DirectReferralsViewProps> = ({
   onRecordReferralStake,
   onSyncCommissions,
   onBindReferralCode,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
 }) => {
+  const { formatMoney: formatUsd } = useCurrency();
   const [copied, setCopied] = useState(false);
   const [levelFilter, setLevelFilter] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState('');
@@ -415,6 +420,21 @@ export const DirectReferralsView: React.FC<DirectReferralsViewProps> = ({
             </tbody>
           </table>
         </div>
+        {hasMore && onLoadMore && (
+          <div className="px-5 py-3 border-t border-[var(--sv-border-subtle)] bg-[var(--sv-table-head)] flex items-center justify-between gap-3">
+            <span className="text-[11px] text-[var(--sv-text-muted)]">
+              Showing {state.referrals.length} loaded network member(s)
+            </span>
+            <button
+              type="button"
+              onClick={() => void onLoadMore()}
+              disabled={loadingMore}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-50 border border-[var(--sv-border)] text-xs font-semibold text-[var(--sv-text-primary)] cursor-pointer"
+            >
+              <span>{loadingMore ? 'Loading...' : 'Load More Referrals'}</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -424,6 +444,7 @@ export const DirectReferralsView: React.FC<DirectReferralsViewProps> = ({
 /*                             LEVEL EARNINGS VIEW                            */
 /* -------------------------------------------------------------------------- */
 export const LevelEarningsView: React.FC<{ state: MemberState }> = ({ state }) => {
+  const { formatMoney: formatUsd } = useCurrency();
   const tierStatuses = computeTierQualifications(
     state.accountStatus,
     state.referrals,
