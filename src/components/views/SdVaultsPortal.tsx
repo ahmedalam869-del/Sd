@@ -125,6 +125,9 @@ interface MarketAsset {
   price: number;
   prev: number;
   base: number;
+  high24h?: number;
+  low24h?: number;
+  changePercent?: number;
   history: number[];
 }
 
@@ -231,6 +234,9 @@ export const SdVaultsPortal: React.FC<SdVaultsPortalProps> = ({
   const [cryptoFeedStatus, setCryptoFeedStatus] = useState<'connecting' | 'live' | 'fallback'>(
     'connecting'
   );
+  const [cryptoFeedSource, setCryptoFeedSource] = useState<string>('Binance Spot');
+  const [cryptoUpdatedAt, setCryptoUpdatedAt] = useState<string | null>(null);
+  const [marketRefreshing, setMarketRefreshing] = useState(false);
   const [stockFeedStatus, setStockFeedStatus] = useState<'connecting' | 'live' | 'fallback'>(
     'connecting'
   );
@@ -400,117 +406,276 @@ export const SdVaultsPortal: React.FC<SdVaultsPortalProps> = ({
     };
   }, [nativeView]);
 
-  // Live CoinGecko crypto prices + /api/stocks real quotes
-  useEffect(() => {
-    let active = true;
-
-    const fetchCrypto = async () => {
-      try {
-        const res = await fetch(
-          'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd&include_24hr_change=true'
-        );
-        if (!res.ok) throw new Error('rate limit');
-        const data = (await res.json()) as {
-          bitcoin?: { usd?: number; usd_24h_change?: number };
-          ethereum?: { usd?: number; usd_24h_change?: number };
-          solana?: { usd?: number; usd_24h_change?: number };
-        };
-        if (!active) return;
-        setCryptoMap((prev) => {
-          const next = { ...prev };
-          const apply = (sym: string, row?: { usd?: number; usd_24h_change?: number }) => {
-            if (!row?.usd) return;
-            const cur = next[sym];
-            const base = row.usd / (1 + (row.usd_24h_change || 0) / 100);
-            const history = [...cur.history, row.usd].slice(-45);
-            next[sym] = { ...cur, prev: cur.price, price: row.usd, base, history };
+  // Live server-proxied crypto feed (/api/crypto-feed with direct Binance/CoinGecko failover for static hosts)
+  const fetchLiveCrypto = useCallback(async (force = false) => {
+    const applyPriceMap = (
+      prices: Record<
+        string,
+        {
+          symbol: string;
+          name: string;
+          price: number;
+          previousClose: number;
+          high24h?: number;
+          low24h?: number;
+          changePercent: number;
+          history?: number[];
+        }
+      >,
+      source: string,
+      updatedIso?: string
+    ) => {
+      setCryptoMap((prev) => {
+        const next = { ...prev };
+        for (const [sym, q] of Object.entries(prices)) {
+          if (!next[sym] || !Number.isFinite(q.price) || q.price <= 0) continue;
+          const cur = next[sym];
+          const base =
+            Number.isFinite(q.previousClose) && q.previousClose > 0
+              ? q.previousClose
+              : q.price / (1 + (q.changePercent || 0) / 100);
+          const history =
+            Array.isArray(q.history) && q.history.length >= 6
+              ? q.history.slice(-45)
+              : [...cur.history, q.price].slice(-45);
+          next[sym] = {
+            ...cur,
+            name: q.name || cur.name,
+            prev: cur.price,
+            price: q.price,
+            base,
+            high24h: q.high24h,
+            low24h: q.low24h,
+            changePercent: q.changePercent,
+            history,
           };
-          apply('BTC', data.bitcoin);
-          apply('ETH', data.ethereum);
-          apply('SOL', data.solana);
-          return next;
-        });
-        setCryptoFeedStatus('live');
-      } catch {
-        if (active) setCryptoFeedStatus('fallback');
-      }
+        }
+        return next;
+      });
+      setCryptoFeedSource(source);
+      setCryptoUpdatedAt(
+        new Date(updatedIso || Date.now()).toLocaleTimeString('en-US', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        })
+      );
+      setCryptoFeedStatus('live');
     };
 
-    const fetchStocks = async () => {
-      try {
-        const res = await fetch('/api/stocks?symbols=AAPL,NVDA,TSLA,MSFT');
-        if (!res.ok) throw new Error('stocks offline');
-        const data = (await res.json()) as {
-          quotes?: {
+    try {
+      const res = await fetch(force ? '/api/crypto-feed?refresh=1' : '/api/crypto-feed');
+      const raw = await res.text();
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = JSON.parse(raw) as {
+        source?: string;
+        updatedAt?: string;
+        prices?: Record<
+          string,
+          {
             symbol: string;
             name: string;
             price: number;
             previousClose: number;
+            high24h?: number;
+            low24h?: number;
+            changePercent: number;
             history?: number[];
-          }[];
+          }
+        >;
+      };
+      if (!data.prices || Object.keys(data.prices).length === 0) throw new Error('empty');
+      applyPriceMap(data.prices, data.source || 'Binance Spot', data.updatedAt);
+      return;
+    } catch {
+      // Fallback 1: Direct Binance Spot API (works on static-only hosts too)
+      try {
+        const resp = await fetch(
+          'https://api.binance.com/api/v3/ticker/24hr?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22SOLUSDT%22%5D'
+        );
+        if (!resp.ok) throw new Error('binance');
+        const rows = (await resp.json()) as Array<{
+          symbol?: string;
+          lastPrice?: string;
+          openPrice?: string;
+          prevClosePrice?: string;
+          highPrice?: string;
+          lowPrice?: string;
+          priceChangePercent?: string;
+        }>;
+        const map: Record<string, { sym: string; name: string }> = {
+          BTCUSDT: { sym: 'BTC', name: 'Bitcoin' },
+          ETHUSDT: { sym: 'ETH', name: 'Ethereum' },
+          SOLUSDT: { sym: 'SOL', name: 'Solana' },
         };
-        if (!active || !Array.isArray(data.quotes) || data.quotes.length === 0) {
-          throw new Error('empty');
-        }
-        setStocksMap((prev) => {
-          const next = { ...prev };
-          for (const q of data.quotes!) {
-            if (!next[q.symbol] || typeof q.price !== 'number') continue;
-            const cur = next[q.symbol];
-            const hist =
-              Array.isArray(q.history) && q.history.length >= 6
-                ? q.history.slice(-45)
-                : [...cur.history, q.price].slice(-45);
-            next[q.symbol] = {
-              ...cur,
-              name: q.name || cur.name,
-              prev: cur.price,
-              price: q.price,
-              base: q.previousClose > 0 ? q.previousClose : cur.base,
-              history: hist,
+        const prices: Record<
+          string,
+          {
+            symbol: string;
+            name: string;
+            price: number;
+            previousClose: number;
+            high24h?: number;
+            low24h?: number;
+            changePercent: number;
+          }
+        > = {};
+        for (const row of rows) {
+          const meta = row.symbol ? map[row.symbol] : undefined;
+          const price = Number(row.lastPrice);
+          const open = Number(row.openPrice || row.prevClosePrice);
+          const high = Number(row.highPrice);
+          const low = Number(row.lowPrice);
+          const pct = Number(row.priceChangePercent);
+          if (meta && Number.isFinite(price) && price > 0) {
+            prices[meta.sym] = {
+              symbol: meta.sym,
+              name: meta.name,
+              price,
+              previousClose: Number.isFinite(open) && open > 0 ? open : price,
+              high24h: Number.isFinite(high) && high > 0 ? high : price,
+              low24h: Number.isFinite(low) && low > 0 ? low : price,
+              changePercent: Number.isFinite(pct) ? Number(pct.toFixed(2)) : 0,
             };
           }
-          return next;
-        });
-        setStockFeedStatus('live');
+        }
+        if (Object.keys(prices).length > 0) {
+          applyPriceMap(prices, 'Binance Spot');
+          return;
+        }
       } catch {
-        if (active) setStockFeedStatus('fallback');
+        // Fallback 2: CoinGecko
       }
-    };
 
-    fetchCrypto();
-    fetchStocks();
-    const apiTimer = window.setInterval(() => {
-      fetchCrypto();
-      fetchStocks();
-    }, 30000);
+      try {
+        const resp = await fetch(
+          'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd&include_24hr_change=true'
+        );
+        if (!resp.ok) throw new Error('cg');
+        const data = (await resp.json()) as Record<string, { usd?: number; usd_24h_change?: number }>;
+        const prices: Record<
+          string,
+          { symbol: string; name: string; price: number; previousClose: number; changePercent: number }
+        > = {};
+        const defs = [
+          { id: 'bitcoin', sym: 'BTC', name: 'Bitcoin' },
+          { id: 'ethereum', sym: 'ETH', name: 'Ethereum' },
+          { id: 'solana', sym: 'SOL', name: 'Solana' },
+        ];
+        for (const d of defs) {
+          const row = data[d.id];
+          if (row?.usd && Number.isFinite(row.usd) && row.usd > 0) {
+            const pct = Number.isFinite(row.usd_24h_change) ? Number(Number(row.usd_24h_change).toFixed(2)) : 0;
+            prices[d.sym] = {
+              symbol: d.sym,
+              name: d.name,
+              price: row.usd,
+              previousClose: row.usd / (1 + pct / 100),
+              changePercent: pct,
+            };
+          }
+        }
+        if (Object.keys(prices).length > 0) {
+          applyPriceMap(prices, 'CoinGecko');
+          return;
+        }
+      } catch {
+        // Handled below
+      }
 
-    // Subtle live micro-tick simulation for visual continuity
-    const tickTimer = window.setInterval(() => {
-      const nudge = (prev: Record<string, MarketAsset>) => {
-        const next: Record<string, MarketAsset> = {};
-        for (const [sym, item] of Object.entries(prev)) {
-          const delta = (Math.random() - 0.495) * (item.price * 0.0022);
-          const price = Math.max(0.05, item.price + delta);
-          next[sym] = {
-            ...item,
-            prev: item.price,
-            price,
-            history: [...item.history, price].slice(-45),
+      setCryptoFeedStatus('fallback');
+    }
+  }, []);
+
+  const fetchLiveStocks = useCallback(async () => {
+    try {
+      const res = await fetch('/api/stocks?symbols=AAPL,NVDA,TSLA,MSFT');
+      if (!res.ok) throw new Error('stocks offline');
+      const data = (await res.json()) as {
+        quotes?: {
+          symbol: string;
+          name: string;
+          price: number;
+          previousClose: number;
+          changePercent?: number;
+          history?: number[];
+        }[];
+      };
+      if (!Array.isArray(data.quotes) || data.quotes.length === 0) {
+        throw new Error('empty');
+      }
+      setStocksMap((prev) => {
+        const next = { ...prev };
+        for (const q of data.quotes!) {
+          if (!next[q.symbol] || typeof q.price !== 'number') continue;
+          const cur = next[q.symbol];
+          const hist =
+            Array.isArray(q.history) && q.history.length >= 6
+              ? q.history.slice(-45)
+              : [...cur.history, q.price].slice(-45);
+          next[q.symbol] = {
+            ...cur,
+            name: q.name || cur.name,
+            prev: cur.price,
+            price: q.price,
+            base: q.previousClose > 0 ? q.previousClose : cur.base,
+            changePercent: q.changePercent,
+            history: hist,
           };
         }
         return next;
-      };
-      setCryptoMap(nudge);
-      setStocksMap(nudge);
-    }, 2000);
+      });
+      setStockFeedStatus('live');
+    } catch {
+      setStockFeedStatus('fallback');
+    }
+  }, []);
+
+  const handleManualMarketRefresh = useCallback(async () => {
+    setMarketRefreshing(true);
+    try {
+      await Promise.all([fetchLiveCrypto(true), fetchLiveStocks()]);
+    } finally {
+      setMarketRefreshing(false);
+    }
+  }, [fetchLiveCrypto, fetchLiveStocks]);
+
+  useEffect(() => {
+    void fetchLiveCrypto(false);
+    void fetchLiveStocks();
+
+    const cryptoTimer = window.setInterval(() => {
+      void fetchLiveCrypto(false);
+    }, 12_000);
+    const stockTimer = window.setInterval(() => {
+      void fetchLiveStocks();
+    }, 30_000);
+
+    // Subtle micro-interpolation ONLY for the internal SLV reference token (never drifts real API coins)
+    const tickTimer = window.setInterval(() => {
+      setCryptoMap((prev) => {
+        const slv = prev.SLV;
+        if (!slv) return prev;
+        const delta = (Math.random() - 0.5) * (slv.price * 0.0012);
+        const price = Math.max(0.1, Number((slv.price + delta).toFixed(4)));
+        return {
+          ...prev,
+          SLV: {
+            ...slv,
+            prev: slv.price,
+            price,
+            history: [...slv.history, price].slice(-45),
+          },
+        };
+      });
+    }, 3000);
 
     return () => {
-      active = false;
-      window.clearInterval(apiTimer);
+      window.clearInterval(cryptoTimer);
+      window.clearInterval(stockTimer);
       window.clearInterval(tickTimer);
     };
-  }, []);
+  }, [fetchLiveCrypto, fetchLiveStocks]);
 
   // Real public blockchain telemetry (on mount + every 30s)
   const fetchChainTelemetry = useCallback(async (forceRefresh = false) => {
@@ -625,16 +790,24 @@ export const SdVaultsPortal: React.FC<SdVaultsPortalProps> = ({
   const currentAsset = activeMap[activeSymbol] || Object.values(activeMap)[0];
   const pairSuffix = activeMarket === 'stocks' ? 'USD' : 'USDT';
   const currentPct =
-    currentAsset && currentAsset.base > 0
+    typeof currentAsset?.changePercent === 'number' && Number.isFinite(currentAsset.changePercent)
+      ? currentAsset.changePercent
+      : currentAsset && currentAsset.base > 0
       ? ((currentAsset.price - currentAsset.base) / currentAsset.base) * 100
       : 0;
   const isCurrentUp = currentPct >= 0;
-  const currentHigh = currentAsset?.history.length
-    ? Math.max(...currentAsset.history)
-    : currentAsset?.price || 0;
-  const currentLow = currentAsset?.history.length
-    ? Math.min(...currentAsset.history)
-    : currentAsset?.price || 0;
+  const currentHigh =
+    typeof currentAsset?.high24h === 'number' && currentAsset.high24h > 0
+      ? currentAsset.high24h
+      : currentAsset?.history.length
+      ? Math.max(...currentAsset.history)
+      : currentAsset?.price || 0;
+  const currentLow =
+    typeof currentAsset?.low24h === 'number' && currentAsset.low24h > 0
+      ? currentAsset.low24h
+      : currentAsset?.history.length
+      ? Math.min(...currentAsset.history)
+      : currentAsset?.price || 0;
 
   const chartData = useMemo(
     () =>
@@ -1407,7 +1580,7 @@ export const SdVaultsPortal: React.FC<SdVaultsPortalProps> = ({
                 Real-Time Crypto &amp; Stock Market
               </h2>
               <p className="text-xs sm:text-sm text-slate-400 mt-1">
-                Live CoinGecko Crypto API + live Yahoo Finance stock quotes (view-only).
+                Live server-cached Crypto Feed (Yahoo / Binance / CoinGecko failover) + live stock quotes (view-only).
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1443,19 +1616,36 @@ export const SdVaultsPortal: React.FC<SdVaultsPortalProps> = ({
                 />
                 <span>
                   {currentFeedStatus === 'live'
-                    ? 'Live API Connected'
+                    ? activeMarket === 'crypto'
+                      ? `Live · ${cryptoFeedSource}${cryptoUpdatedAt ? ` (${cryptoUpdatedAt})` : ''}`
+                      : 'Live · Yahoo Finance'
                     : currentFeedStatus === 'connecting'
                     ? 'Connecting API...'
-                    : 'Live Feed (Fallback)'}
+                    : 'Live Feed (Retrying...)'}
                 </span>
               </div>
+              <button
+                type="button"
+                onClick={() => void handleManualMarketRefresh()}
+                disabled={marketRefreshing}
+                aria-label="Refresh live market prices"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#070E1A] border border-slate-700 hover:border-emerald-400/60 text-xs font-semibold text-slate-200 hover:text-white transition cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${marketRefreshing ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
             </div>
           </div>
 
           {/* Ticker Grid */}
           <div className={`grid ${nativeView ? 'grid-cols-2' : 'grid-cols-2 lg:grid-cols-4'} gap-3 sm:gap-4`}>
             {Object.values(activeMap).map((asset) => {
-              const pct = asset.base > 0 ? ((asset.price - asset.base) / asset.base) * 100 : 0;
+              const pct =
+                typeof asset.changePercent === 'number' && Number.isFinite(asset.changePercent)
+                  ? asset.changePercent
+                  : asset.base > 0
+                  ? ((asset.price - asset.base) / asset.base) * 100
+                  : 0;
               const isUp = pct >= 0;
               const isActive = asset.symbol === activeSymbol;
               return (

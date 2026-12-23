@@ -850,6 +850,243 @@ async function startServer() {
     });
   });
 
+  // ---- Server-Side Cached Live Crypto Feed (Multi-Provider Failover) ----
+  interface CryptoFeedQuote {
+    symbol: 'BTC' | 'ETH' | 'SOL';
+    name: string;
+    price: number;
+    previousClose: number;
+    high24h: number;
+    low24h: number;
+    changePercent: number;
+    history: number[];
+  }
+
+  let cryptoFeedCache: {
+    source: string;
+    updatedAt: string;
+    quotes: Record<string, CryptoFeedQuote>;
+    cachedAt: number;
+  } | null = null;
+  const CRYPTO_CACHE_TTL_MS = 10_000;
+
+  app.get('/api/crypto-feed', async (req, res) => {
+    const force = req.query.refresh === '1';
+    if (!force && cryptoFeedCache && Date.now() - cryptoFeedCache.cachedAt < CRYPTO_CACHE_TTL_MS) {
+      res.json({
+        status: 'live',
+        cached: true,
+        source: cryptoFeedCache.source,
+        updatedAt: cryptoFeedCache.updatedAt,
+        prices: cryptoFeedCache.quotes,
+      });
+      return;
+    }
+
+    const result: Record<string, CryptoFeedQuote> = {};
+    let provider = '';
+
+    // 1. Primary: Binance Spot 24hr ticker + real 1h klines history
+    try {
+      const fetchWithTimeout = async (url: string, ms = 5000) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), ms);
+        try {
+          const resp = await fetch(url, {
+            signal: controller.signal,
+            headers: { Accept: 'application/json' },
+          });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          return resp.json();
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+
+      const binancePairs: Array<{ pair: string; sym: 'BTC' | 'ETH' | 'SOL'; name: string }> = [
+        { pair: 'BTCUSDT', sym: 'BTC', name: 'Bitcoin' },
+        { pair: 'ETHUSDT', sym: 'ETH', name: 'Ethereum' },
+        { pair: 'SOLUSDT', sym: 'SOL', name: 'Solana' },
+      ];
+
+      const [tickers, ...klineResults] = await Promise.all([
+        fetchWithTimeout(
+          'https://api.binance.com/api/v3/ticker/24hr?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22SOLUSDT%22%5D'
+        ) as Promise<
+          Array<{
+            symbol?: string;
+            lastPrice?: string;
+            openPrice?: string;
+            prevClosePrice?: string;
+            highPrice?: string;
+            lowPrice?: string;
+            priceChangePercent?: string;
+          }>
+        >,
+        ...binancePairs.map((p) =>
+          fetchWithTimeout(
+            `https://api.binance.com/api/v3/klines?symbol=${p.pair}&interval=1h&limit=36`
+          ).catch(() => null)
+        ),
+      ]);
+
+      const historyBySym: Record<string, number[]> = {};
+      binancePairs.forEach((p, idx) => {
+        const raw = klineResults[idx];
+        if (Array.isArray(raw)) {
+          const closes = raw
+            .map((candle) => (Array.isArray(candle) ? Number(candle[4]) : NaN))
+            .filter((v) => Number.isFinite(v) && v > 0);
+          if (closes.length >= 2) historyBySym[p.sym] = closes;
+        }
+      });
+
+      const metaMap = new Map(binancePairs.map((p) => [p.pair, p]));
+      for (const row of tickers) {
+        const meta = row.symbol ? metaMap.get(row.symbol) : undefined;
+        const price = Number(row.lastPrice);
+        const open = Number(row.openPrice || row.prevClosePrice);
+        const high = Number(row.highPrice);
+        const low = Number(row.lowPrice);
+        const pct = Number(row.priceChangePercent);
+        if (meta && Number.isFinite(price) && price > 0) {
+          const hist = historyBySym[meta.sym] ? [...historyBySym[meta.sym]] : [];
+          if (hist.length === 0 || hist[hist.length - 1] !== price) hist.push(price);
+          result[meta.sym] = {
+            symbol: meta.sym,
+            name: meta.name,
+            price,
+            previousClose: Number.isFinite(open) && open > 0 ? open : price,
+            high24h: Number.isFinite(high) && high > 0 ? high : price,
+            low24h: Number.isFinite(low) && low > 0 ? low : price,
+            changePercent: Number.isFinite(pct) ? Number(pct.toFixed(2)) : 0,
+            history: hist.slice(-45),
+          };
+        }
+      }
+      if (Object.keys(result).length > 0) provider = 'Binance Spot';
+    } catch {
+      // Fall through to Yahoo Finance
+    }
+
+    // 2. Secondary: Yahoo Finance
+    if (Object.keys(result).length === 0) {
+      try {
+        const pairs: Array<{ sym: 'BTC' | 'ETH' | 'SOL'; ySym: string; name: string }> = [
+          { sym: 'BTC', ySym: 'BTC-USD', name: 'Bitcoin' },
+          { sym: 'ETH', ySym: 'ETH-USD', name: 'Ethereum' },
+          { sym: 'SOL', ySym: 'SOL-USD', name: 'Solana' },
+        ];
+        const settled = await Promise.allSettled(
+          pairs.map(async (p) => ({ meta: p, quote: await fetchYahooQuote(p.ySym) }))
+        );
+        for (const item of settled) {
+          if (item.status === 'fulfilled') {
+            const { meta, quote } = item.value;
+            if (Number.isFinite(quote.price) && quote.price > 0) {
+              const pct = Number.isFinite(quote.changePercent) ? Number(quote.changePercent.toFixed(2)) : 0;
+              const derivedOpen = quote.price / (1 + pct / 100);
+              const hist = Array.isArray(quote.history) && quote.history.length > 0 ? quote.history.slice(-45) : [quote.price];
+              result[meta.sym] = {
+                symbol: meta.sym,
+                name: meta.name,
+                price: quote.price,
+                previousClose: Number.isFinite(derivedOpen) && derivedOpen > 0 ? derivedOpen : quote.price,
+                high24h: Math.max(...hist, quote.price),
+                low24h: Math.min(...hist, quote.price),
+                changePercent: pct,
+                history: hist,
+              };
+            }
+          }
+        }
+        if (Object.keys(result).length > 0) provider = 'Yahoo Finance';
+      } catch {
+        // Fall through to CoinGecko
+      }
+    }
+
+    // 3. Tertiary: CoinGecko simple price
+    if (Object.keys(result).length === 0) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const resp = await fetch(
+          'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd&include_24hr_change=true',
+          { signal: controller.signal, headers: { Accept: 'application/json' } }
+        );
+        clearTimeout(timer);
+        if (resp.ok) {
+          const data = (await resp.json()) as Record<
+            string,
+            { usd?: number; usd_24h_change?: number }
+          >;
+          const map: Array<{ id: string; sym: 'BTC' | 'ETH' | 'SOL'; name: string }> = [
+            { id: 'bitcoin', sym: 'BTC', name: 'Bitcoin' },
+            { id: 'ethereum', sym: 'ETH', name: 'Ethereum' },
+            { id: 'solana', sym: 'SOL', name: 'Solana' },
+          ];
+          for (const m of map) {
+            const row = data[m.id];
+            if (row?.usd && Number.isFinite(row.usd) && row.usd > 0) {
+              const pct = Number.isFinite(row.usd_24h_change) ? Number(Number(row.usd_24h_change).toFixed(2)) : 0;
+              const prev = row.usd / (1 + pct / 100);
+              result[m.sym] = {
+                symbol: m.sym,
+                name: m.name,
+                price: row.usd,
+                previousClose: Number.isFinite(prev) && prev > 0 ? prev : row.usd,
+                high24h: Math.max(row.usd, prev),
+                low24h: Math.min(row.usd, prev),
+                changePercent: pct,
+                history: [row.usd],
+              };
+            }
+          }
+          if (Object.keys(result).length > 0) provider = 'CoinGecko';
+        }
+      } catch {
+        // Handled below
+      }
+    }
+
+    if (Object.keys(result).length === 0) {
+      if (cryptoFeedCache) {
+        res.json({
+          status: 'live',
+          cached: true,
+          source: cryptoFeedCache.source,
+          updatedAt: cryptoFeedCache.updatedAt,
+          prices: cryptoFeedCache.quotes,
+        });
+        return;
+      }
+      res.status(502).json({
+        status: 'error',
+        source: 'Multi-Provider Crypto Feed',
+        updatedAt: new Date().toISOString(),
+        prices: {},
+        message: 'All upstream crypto feeds are temporarily unavailable.',
+      });
+      return;
+    }
+
+    const updatedAt = new Date().toISOString();
+    cryptoFeedCache = {
+      source: provider,
+      updatedAt,
+      quotes: result,
+      cachedAt: Date.now(),
+    };
+    res.json({
+      status: 'live',
+      cached: false,
+      source: provider,
+      updatedAt,
+      prices: result,
+    });
+  });
+
   let usdInrCache: { rate: number; updatedAt: string; source: 'live' | 'fallback'; cachedAt: number } | null = null;
   const FX_CACHE_TTL_MS = 5 * 60 * 1000;
   const DEFAULT_USD_INR_RATE = 84.5;
@@ -1690,6 +1927,11 @@ async function startServer() {
       writeEvent({ type: 'error', status: mapped.status, error: mapped.message, model: resolvedModel });
       res.end();
     }
+  });
+
+  // Return clean JSON 404 for any unmatched /api/* path instead of HTML
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API route not found.' });
   });
 
   if (process.env.NODE_ENV !== 'production') {

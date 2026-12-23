@@ -39,12 +39,12 @@ type GatewayNetwork = 'TRC20' | 'BEP20' | 'ERC20';
 interface LiveChainTelemetry {
   id: string;
   name: string;
-  symbol: string;
-  status: string;
-  blockHeight: number | null;
-  gasOrFee: string;
+  block: number | null;
+  metricLabel: string;
+  feeDisplay: string;
+  status: 'Live' | 'Offline';
   latencyMs?: number | null;
-  source?: string;
+  provider?: string;
 }
 
 interface TxVerifyResult {
@@ -633,13 +633,19 @@ export const CryptoGatewayView: React.FC<CryptoGatewayViewProps> = ({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[var(--sv-text-primary)]">{ch.name}</span>
-                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+                  <span
+                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                      ch.status === 'Live'
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                        : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
                     {ch.status}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[11px] font-mono-tabular text-[var(--sv-text-muted)]">
-                  <span>Block {ch.blockHeight ? ch.blockHeight.toLocaleString() : '—'}</span>
-                  <span>{ch.gasOrFee}</span>
+                  <span>Block {ch.block ? ch.block.toLocaleString() : '—'}</span>
+                  <span>{ch.feeDisplay}</span>
                 </div>
               </div>
             ))}

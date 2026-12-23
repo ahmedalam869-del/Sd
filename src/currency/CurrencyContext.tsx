@@ -218,35 +218,58 @@ export const CurrencyProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const fetchRates = useCallback(async (force = false) => {
     setRateLoading(true);
+    const applyRates = (
+      rawRates: Partial<FxRatesMap>,
+      source: 'live' | 'fallback',
+      provider?: string,
+      updatedIso?: string
+    ) => {
+      const next: FxRatesMap = { ...DEFAULT_RATES, USD: 1 };
+      for (const code of SUPPORTED_CURRENCIES) {
+        if (code !== 'USD' && isRateInBounds(code, rawRates[code])) {
+          next[code] = Number(
+            (rawRates[code] as number).toFixed(CURRENCY_META[code].rateDecimals)
+          );
+        }
+      }
+      setLiveRates(next);
+      setBaseRateSource(source);
+      setRateProvider(provider || null);
+      setRateUpdatedAt(updatedIso || new Date().toISOString());
+      try {
+        localStorage.setItem(STORAGE_KEY_LIVE_RATES, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+    };
+
     try {
       const resp = await fetch(`/api/fx/rates${force ? '?refresh=1' : ''}`);
+      const text = await resp.text();
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data = (await resp.json()) as {
+      const data = JSON.parse(text) as {
         rates?: Partial<FxRatesMap>;
         source?: 'live' | 'fallback';
         provider?: string;
         updatedAt?: string;
       };
-      if (data.rates) {
-        const next: FxRatesMap = { ...DEFAULT_RATES, USD: 1 };
-        for (const code of SUPPORTED_CURRENCIES) {
-          if (code !== 'USD' && isRateInBounds(code, data.rates[code])) {
-            next[code] = Number(
-              (data.rates[code] as number).toFixed(CURRENCY_META[code].rateDecimals)
-            );
-          }
-        }
-        setLiveRates(next);
-        setBaseRateSource(data.source === 'live' ? 'live' : 'fallback');
-        setRateProvider(data.provider || null);
-        setRateUpdatedAt(data.updatedAt || new Date().toISOString());
-        try {
-          localStorage.setItem(STORAGE_KEY_LIVE_RATES, JSON.stringify(next));
-        } catch {
-          // Ignore storage errors
-        }
-      }
+      if (!data.rates) throw new Error('empty');
+      applyRates(data.rates, data.source === 'live' ? 'live' : 'fallback', data.provider, data.updatedAt);
     } catch {
+      try {
+        const direct = await fetch('https://open.er-api.com/v6/latest/USD');
+        if (!direct.ok) throw new Error('fx offline');
+        const json = (await direct.json()) as {
+          result?: string;
+          rates?: Partial<FxRatesMap>;
+        };
+        if (json.result === 'success' && json.rates) {
+          applyRates(json.rates, 'live', 'open.er-api.com');
+          return;
+        }
+      } catch {
+        // Keep cached/default fallback
+      }
       setBaseRateSource('fallback');
     } finally {
       setRateLoading(false);

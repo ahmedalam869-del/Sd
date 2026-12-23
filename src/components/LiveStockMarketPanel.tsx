@@ -105,11 +105,163 @@ const formatMarketPrice = (symbol: string, value: number) => {
 
 const isCryptoSymbol = (symbol: string) => symbol.endsWith('-USD');
 
+const BINANCE_PAIR_BY_SYMBOL: Record<string, { pair: string; name: string }> = {
+  'BTC-USD': { pair: 'BTCUSDT', name: 'Bitcoin (BTC)' },
+  'ETH-USD': { pair: 'ETHUSDT', name: 'Ethereum (ETH)' },
+  'SOL-USD': { pair: 'SOLUSDT', name: 'Solana (SOL)' },
+  'BNB-USD': { pair: 'BNBUSDT', name: 'BNB (BNB)' },
+  'XRP-USD': { pair: 'XRPUSDT', name: 'XRP (XRP)' },
+  'DOGE-USD': { pair: 'DOGEUSDT', name: 'Dogecoin (DOGE)' },
+  'ADA-USD': { pair: 'ADAUSDT', name: 'Cardano (ADA)' },
+  'AVAX-USD': { pair: 'AVAXUSDT', name: 'Avalanche (AVAX)' },
+  'DOT-USD': { pair: 'DOTUSDT', name: 'Polkadot (DOT)' },
+  'LINK-USD': { pair: 'LINKUSDT', name: 'Chainlink (LINK)' },
+  'MATIC-USD': { pair: 'MATICUSDT', name: 'Polygon (MATIC)' },
+  'LTC-USD': { pair: 'LTCUSDT', name: 'Litecoin (LTC)' },
+  'TON11419-USD': { pair: 'TONUSDT', name: 'Toncoin (TON)' },
+  'SUI20947-USD': { pair: 'SUIUSDT', name: 'Sui (SUI)' },
+};
+
+const COINGECKO_ID_BY_SYMBOL: Record<string, { id: string; name: string }> = {
+  'BTC-USD': { id: 'bitcoin', name: 'Bitcoin (BTC)' },
+  'ETH-USD': { id: 'ethereum', name: 'Ethereum (ETH)' },
+  'SOL-USD': { id: 'solana', name: 'Solana (SOL)' },
+  'BNB-USD': { id: 'binancecoin', name: 'BNB (BNB)' },
+  'XRP-USD': { id: 'ripple', name: 'XRP (XRP)' },
+  'DOGE-USD': { id: 'dogecoin', name: 'Dogecoin (DOGE)' },
+  'ADA-USD': { id: 'cardano', name: 'Cardano (ADA)' },
+  'AVAX-USD': { id: 'avalanche-2', name: 'Avalanche (AVAX)' },
+  'DOT-USD': { id: 'polkadot', name: 'Polkadot (DOT)' },
+  'LINK-USD': { id: 'chainlink', name: 'Chainlink (LINK)' },
+  'LTC-USD': { id: 'litecoin', name: 'Litecoin (LTC)' },
+};
+
+async function fetchDirectCryptoFallback(symbols: string[]): Promise<{
+  quotes: StockQuote[];
+  sourceLabel: string;
+} | null> {
+  const cryptoSyms = symbols.filter((s) => isCryptoSymbol(s));
+  if (cryptoSyms.length === 0) return null;
+
+  // 1. Binance Spot public API (CORS-enabled, no API key required)
+  const binanceTargets = cryptoSyms
+    .map((sym) => ({ sym, meta: BINANCE_PAIR_BY_SYMBOL[sym] }))
+    .filter((x): x is { sym: string; meta: { pair: string; name: string } } => Boolean(x.meta));
+
+  if (binanceTargets.length > 0) {
+    try {
+      const encodedPairs = encodeURIComponent(
+        JSON.stringify(binanceTargets.map((t) => t.meta.pair))
+      );
+      const resp = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbols=${encodedPairs}`);
+      if (resp.ok) {
+        const rows = (await resp.json()) as Array<{
+          symbol?: string;
+          lastPrice?: string;
+          openPrice?: string;
+          prevClosePrice?: string;
+          priceChange?: string;
+          priceChangePercent?: string;
+          highPrice?: string;
+          lowPrice?: string;
+        }>;
+        const byPair = new Map(binanceTargets.map((t) => [t.meta.pair, t]));
+        const quotes: StockQuote[] = [];
+        for (const r of rows) {
+          const target = r.symbol ? byPair.get(r.symbol) : undefined;
+          const price = Number(r.lastPrice);
+          const prev = Number(r.openPrice || r.prevClosePrice);
+          const high = Number(r.highPrice);
+          const low = Number(r.lowPrice);
+          const change = Number(r.priceChange);
+          const pct = Number(r.priceChangePercent);
+          if (target && Number.isFinite(price) && price > 0) {
+            const decimals = price < 2 ? 4 : 2;
+            const safePrev = Number.isFinite(prev) && prev > 0 ? prev : price;
+            const safeLow = Number.isFinite(low) && low > 0 ? low : price;
+            const safeHigh = Number.isFinite(high) && high > 0 ? high : price;
+            quotes.push({
+              symbol: target.sym,
+              name: target.meta.name,
+              exchange: 'Binance Spot',
+              currency: 'USD',
+              price: Number(price.toFixed(decimals)),
+              previousClose: Number(safePrev.toFixed(decimals)),
+              change: Number((Number.isFinite(change) ? change : price - safePrev).toFixed(decimals)),
+              changePercent: Number((Number.isFinite(pct) ? pct : 0).toFixed(2)),
+              fiftyTwoWeekHigh: Number(safeHigh.toFixed(decimals)),
+              fiftyTwoWeekLow: Number(safeLow.toFixed(decimals)),
+              marketTime: Math.floor(Date.now() / 1000),
+              history: [safePrev, safeLow, (safePrev + price) / 2, safeHigh, price],
+            });
+          }
+        }
+        if (quotes.length > 0) {
+          return { quotes, sourceLabel: 'Binance Spot API (Direct)' };
+        }
+      }
+    } catch {
+      // Fall through to CoinGecko
+    }
+  }
+
+  // 2. CoinGecko public simple price fallback
+  const cgTargets = cryptoSyms
+    .map((sym) => ({ sym, meta: COINGECKO_ID_BY_SYMBOL[sym] }))
+    .filter((x): x is { sym: string; meta: { id: string; name: string } } => Boolean(x.meta));
+
+  if (cgTargets.length > 0) {
+    try {
+      const ids = encodeURIComponent(cgTargets.map((t) => t.meta.id).join(','));
+      const resp = await fetch(
+        `https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`
+      );
+      if (resp.ok) {
+        const data = (await resp.json()) as Record<
+          string,
+          { usd?: number; usd_24h_change?: number }
+        >;
+        const quotes: StockQuote[] = [];
+        for (const t of cgTargets) {
+          const row = data[t.meta.id];
+          if (row?.usd && Number.isFinite(row.usd) && row.usd > 0) {
+            const pct = Number.isFinite(row.usd_24h_change) ? Number(row.usd_24h_change) : 0;
+            const prev = row.usd / (1 + pct / 100);
+            const decimals = row.usd < 2 ? 4 : 2;
+            quotes.push({
+              symbol: t.sym,
+              name: t.meta.name,
+              exchange: 'CoinGecko',
+              currency: 'USD',
+              price: Number(row.usd.toFixed(decimals)),
+              previousClose: Number(prev.toFixed(decimals)),
+              change: Number((row.usd - prev).toFixed(decimals)),
+              changePercent: Number(pct.toFixed(2)),
+              fiftyTwoWeekHigh: null,
+              fiftyTwoWeekLow: null,
+              marketTime: Math.floor(Date.now() / 1000),
+              history: [prev, (prev + row.usd) / 2, row.usd],
+            });
+          }
+        }
+        if (quotes.length > 0) {
+          return { quotes, sourceLabel: 'CoinGecko API (Direct)' };
+        }
+      }
+    } catch {
+      // Handled by caller
+    }
+  }
+
+  return null;
+}
+
 function useLiveStocks(symbols: string[], refreshIntervalMs: number | null) {
   const [quotes, setQuotes] = useState<StockQuote[]>([]);
   const [status, setStatus] = useState<'loading' | 'connected' | 'error'>('loading');
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [sourceLabel, setSourceLabel] = useState<string>('/api/stocks');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -118,25 +270,49 @@ function useLiveStocks(symbols: string[], refreshIntervalMs: number | null) {
   const fetchQuotes = useCallback(
     async (silent = false) => {
       if (!symbolsKey) return;
+      const requestedSymbols = symbolsKey.split(',').filter(Boolean);
       if (!silent) setStatus((prev) => (prev === 'connected' ? 'connected' : 'loading'));
       setIsRefreshing(true);
       setErrorMsg(null);
+      const startedAt = Date.now();
 
       try {
         const res = await fetch(`/api/stocks?symbols=${encodeURIComponent(symbolsKey)}`);
-        const data = (await res.json()) as StocksApiResponse;
+        const rawText = await res.text();
+        let data: StocksApiResponse | null = null;
+        try {
+          data = JSON.parse(rawText) as StocksApiResponse;
+        } catch {
+          throw new Error('Backend market proxy unavailable (non-JSON response).');
+        }
 
-        if (!res.ok || data.status === 'error' || data.quotes.length === 0) {
-          throw new Error(data.message || 'Live market feed unavailable.');
+        if (!res.ok || !data || data.status === 'error' || !Array.isArray(data.quotes) || data.quotes.length === 0) {
+          throw new Error(data?.message || 'Live market feed unavailable.');
         }
 
         setQuotes(data.quotes);
-        setLatencyMs(data.latencyMs);
-        setUpdatedAt(data.updatedAt);
+        setLatencyMs(data.latencyMs ?? Date.now() - startedAt);
+        setUpdatedAt(data.updatedAt || new Date().toISOString());
+        setSourceLabel('/api/stocks · Yahoo Finance');
         setStatus('connected');
       } catch (err) {
-        setStatus('error');
-        setErrorMsg(err instanceof Error ? err.message : 'Unable to fetch market quotes.');
+        // Automatically fail over to direct CORS-enabled Binance Spot / CoinGecko for crypto assets
+        const fallback = await fetchDirectCryptoFallback(requestedSymbols);
+        if (fallback && fallback.quotes.length > 0) {
+          setQuotes(fallback.quotes);
+          setLatencyMs(Date.now() - startedAt);
+          setUpdatedAt(new Date().toISOString());
+          setSourceLabel(fallback.sourceLabel);
+          setStatus('connected');
+          setErrorMsg(null);
+        } else {
+          setStatus('error');
+          setErrorMsg(
+            err instanceof Error
+              ? err.message
+              : 'Unable to reach live crypto or stock market feeds.'
+          );
+        }
       } finally {
         setIsRefreshing(false);
       }
@@ -161,6 +337,7 @@ function useLiveStocks(symbols: string[], refreshIntervalMs: number | null) {
     status,
     latencyMs,
     updatedAt,
+    sourceLabel,
     errorMsg,
     isRefreshing,
     refetch: () => fetchQuotes(false),
@@ -391,10 +568,8 @@ export const LiveMarketsView: React.FC<{ onNotify: (msg: string) => void }> = ({
     }
   }, [watchlist]);
 
-  const { quotes, status, latencyMs, updatedAt, errorMsg, isRefreshing, refetch } = useLiveStocks(
-    watchlist,
-    intervalMs
-  );
+  const { quotes, status, latencyMs, updatedAt, sourceLabel, errorMsg, isRefreshing, refetch } =
+    useLiveStocks(watchlist, intervalMs);
 
   const visibleQuotes = useMemo(() => {
     if (categoryFilter === 'crypto') return quotes.filter((q) => isCryptoSymbol(q.symbol));
@@ -477,8 +652,10 @@ export const LiveMarketsView: React.FC<{ onNotify: (msg: string) => void }> = ({
             </div>
 
             <p className="text-xs text-[var(--sv-text-muted)]">
-              Endpoint:{' '}
-              <span className="font-mono-tabular text-[var(--sv-text-secondary)]">/api/stocks</span>{' '}
+              Feed:{' '}
+              <span className="font-mono-tabular text-[var(--sv-text-secondary)]">
+                {sourceLabel}
+              </span>{' '}
               · Last synced:{' '}
               <span className="font-mono-tabular text-[var(--sv-text-secondary)]">
                 {formatTimeShort(updatedAt)}
