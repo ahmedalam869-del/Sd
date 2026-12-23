@@ -403,6 +403,17 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
                       Retry Google Sign-In via Full-Page Redirect
                     </button>
                   )}
+                  {errorCode === 'auth/unauthorized-domain' && (
+                    <a
+                      href={`https://console.firebase.google.com/project/${FIREBASE_RUNTIME_CONFIG.projectId}/authentication/settings`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-[11px] font-semibold"
+                    >
+                      <span>Open Firebase Authorized Domains</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
                 </div>
               )}
 
@@ -589,12 +600,21 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
                       Google Redirect Sign-In (Mobile)
                     </button>
                     <a
+                      href={`https://console.firebase.google.com/project/${FIREBASE_RUNTIME_CONFIG.projectId}/authentication/settings`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] border border-[var(--sv-border)] text-[var(--sv-accent-text)] font-semibold"
+                    >
+                      <span>Authorized Domains</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                    <a
                       href={`https://console.firebase.google.com/project/${FIREBASE_RUNTIME_CONFIG.projectId}/authentication/providers`}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-[var(--sv-surface-elevated)] hover:bg-[var(--sv-surface-hover)] border border-[var(--sv-border)] text-[var(--sv-accent-text)] font-semibold"
                     >
-                      <span>Firebase Auth Console</span>
+                      <span>Sign-In Providers</span>
                       <ExternalLink className="w-3 h-3" />
                     </a>
                   </div>
